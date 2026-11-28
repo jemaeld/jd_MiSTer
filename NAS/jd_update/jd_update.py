@@ -83,6 +83,7 @@ CHECK_SCAN = ["_Arcade", "_Ongo", ORGANIZER]        # donde las busca la revisio
 DEFAULT_ROM_DIRS = ["games/mame", "games/hbmame"]
 DEFAULT_CORES_DIR = "_Arcade/cores"
 # Version del script: se muestra en el menu, en los logs y con --version. Subela en cada cambio.
+#   1.5.0 (2026-11-28)  menu reorganizado y simple + ayuda (h); nueva opcion: bajar UN zip por nombre exacto a ManualRomDownloded/.
 #   1.4.1 (2026-11-28)  sin carpeta sd/: avisa cuando hay Linux / MiSTer / menu.rbf nuevos (lo que solo update_all en la MiSTer puede poner); accion sistema-ok.
 #   1.4.0 (2026-11-28)  nunca se borran cores viejos: van a backup/cores/; lo reemplazado (MiSTer, .rbf) a backup/replaced/;
 #                       DB oficial Distribution_MiSTer + kit minimo para la SD (sd/: MiSTer, menu.rbf, linux).
@@ -92,7 +93,7 @@ DEFAULT_CORES_DIR = "_Arcade/cores"
 #   1.1.0 (2026-11-24)  fetch: cuenta regresiva de 60 s y descarga sola (sin terminal: sin preguntar); _PAST DEBUT y _PAST UPDATED guardan los ultimos 10 updates (antes 3).
 #   1.0.0 (2026-11-20)  primera version numerada: descarga selectiva por Deluge+FTP, conversion CHD con chdman,
 #                       sin fuente local, comprobacion de discos dentro de revisar/todo, FTP 'base'/prefijos.
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 VERSION_DATE = "2026-11-28"
 
 # Fuente local de ROMs (opcional). Vacia = sin fuente local: los zips y discos se obtienen SOLO de los torrents.
@@ -589,7 +590,7 @@ def system_notice(show_ok=False):
     for k, old, new in diffs:
         log(f"    - {k}: oficial {new}  (marcado en la SD: {old or 'sin referencia'})")
     log("  Corre update_all en la MiSTer (solo para esto). Cuando termines, marca que ya esta:")
-    log("      python3 jd_update.py sistema-ok      (o menu 7 > 5)")
+    log("      python3 jd_update.py sistema-ok      (o menu 9 > 5)")
     log("!" * 66)
 
 
@@ -3295,7 +3296,7 @@ def cmd_disks(root, args):
     log(f"\nDetalle: {STATE_DIR / DISKS_LOG}   (datos para el siguiente paso: {DISKS_JSON})")
     if not torrents:
         log(f"Aviso: no hay .torrent en {tdir}; pon ahi el de MAME CHDs para saber cuales bajar.")
-    log("(Esto solo revisa. Para bajar y convertir: la opcion 1 del menu, o 5 > 5.)")
+    log("(Esto solo revisa. Para bajar y convertir: la opcion 1 del menu, o la 3.)")
 
 
 # ====================================================================
@@ -3569,7 +3570,7 @@ def cmd_magnets(root, args):
             extra = f"  [aviso: el magnet decia {fmt_size(m['size'])}]"
         log(f"  OK {dest.name}: {len(t['files'])} archivos, {fmt_size(t['total'])}{extra}")
     if todo:
-        log(f"\nTorrents obtenidos: {ok} de {len(todo)}. Siguiente: menu 5 -> 2 (discos) o 5 -> 3 (zips).")
+        log(f"\nTorrents obtenidos: {ok} de {len(todo)}. Siguiente: menu 6 -> 4 (discos) o 7 -> 2 (zips).")
     if cli.label:
         try:
             n = cli.label_torrents([m["infohash"] for m in mags], cli.label)
@@ -4333,7 +4334,7 @@ def cmd_fetch(root, args):
     for n, why in terrors:
         log(f"[!] {n}: {why}")
     if not torrents:
-        log(f"No hay torrents en {tdir}. Primero: menu 5 -> 1 (Magnets).")
+        log(f"No hay torrents en {tdir}. Primero: menu 7 -> 1 (Magnets).")
         return 1
     tmap = {t["file"]: t for t in torrents}
     jobs = {}
@@ -4475,6 +4476,128 @@ def cmd_fetch(root, args):
     return failed
 
 
+MANUAL_DIR = "ManualRomDownloded"
+
+
+def cmd_manualzip(root, args):
+    """Baja UN zip por su nombre exacto desde los torrents y lo deja en <raiz>/ManualRomDownloded/."""
+    name = (getattr(args, "zip", None) or "").strip().replace("\\", "/").rsplit("/", 1)[-1]
+    if not name:
+        log("Indica el nombre exacto del zip (ej. --zip sf2.zip).")
+        return 1
+    if not name.lower().endswith(".zip"):
+        name += ".zip"
+    tdir = STATE_DIR / TORRENTS_DIR
+    torrents, tidx, terrors = index_torrents(tdir)
+    for n, why in terrors:
+        log(f"[!] {n}: {why}")
+    if not torrents:
+        log(f"No hay torrents en {tdir}. Primero: menu 7 -> 1 (Magnets).")
+        return 1
+    hits = tidx.get(name.lower(), [])
+    if not hits:
+        log(f"\n[NO EXISTE] '{name}' no esta en ninguno de tus {len(torrents)} torrents (el nombre debe ser exacto).")
+        close = difflib.get_close_matches(name.lower(), list(tidx.keys()), n=5, cutoff=0.75)
+        if close:
+            log("Nombres parecidos: " + ", ".join(tidx[c][0][1]["path"].rsplit("/", 1)[-1] for c in close))
+        return 1
+    if len(hits) > 1:
+        log(f"'{name}' esta en {len(hits)} torrents:")
+        for i, (t, f) in enumerate(hits, 1):
+            log(f"  {i}) [{t['name']}] {f['path']}  ({fmt_size(f['size'])})")
+        pick = 1
+        if sys.stdin and sys.stdin.isatty() and not args.yes:
+            try:
+                pick = int(input(f"Cual (1-{len(hits)}, Enter = 1): ").strip() or "1")
+            except (ValueError, EOFError, KeyboardInterrupt):
+                log("Cancelado.")
+                return 0
+        if not 1 <= pick <= len(hits):
+            log("Opcion no valida.")
+            return 1
+        hits = [hits[pick - 1]]
+    t, f = hits[0]
+    real = f["path"].rsplit("/", 1)[-1]
+    dest_rel = f"{MANUAL_DIR}/{real}"
+    dest = root / dest_rel
+    if dest.exists() and dest.stat().st_size > 0:
+        log(f"Ya existe: {dest_rel} (no se vuelve a bajar).")
+        return 0
+    log(f"Encontrado: [{t['name']}] {f['path']}  ({fmt_size(f['size'])})  ->  {dest_rel}")
+    if args.dry_run:
+        log("[DRY-RUN] no se contacta a Deluge ni se descarga nada.")
+        return 0
+    free = shutil.disk_usage(STATE_DIR).free
+    if free < f["size"] + (1 << 30):
+        log(f"[!] Falta espacio en el NAS ({fmt_size(free)} libres).")
+        return 1
+    cli = load_deluge(args)
+    sec = load_ftp(args) if cli is not None else {}
+    if cli is None or not sec:
+        return 1
+    magnets = {}
+    mf = STATE_DIR / MAGNETS_FILE
+    if mf.is_file():
+        magnets = {m["infohash"]: m for m in read_magnets(mf)[0]}
+    try:
+        cli.login()
+    except RuntimeError as e:
+        flog(f"[!] Deluge: {e}")
+        return 1
+    ftp = FtpFetch(sec)
+    report = {"files": 0, "bytes": 0, "placed": 0, "converted": 0, "tool_why": ""}
+    job = {"t": t, "f": f, "outs": [{"type": "zip", "dest": dest_rel}]}
+    failed = 0
+    try:
+        failed = fetch_torrent(root, args, cli, ftp, t, [job], tdir, magnets, None, False,
+                               ftp_flag(sec, "remote_cleanup"), report)
+    except RuntimeError as e:
+        failed = 1
+        flog(f"  [X] {t['name']}: {e}")
+    except KeyboardInterrupt:
+        flog("\nInterrumpido: Deluge sigue; vuelve a pedir el mismo zip y se retoma.")
+        failed = 1
+    finally:
+        ftp.close()
+    if not failed and dest.exists():
+        log(f"\nLISTO: {dest}")
+    return failed
+
+
+HELP_TEXT = """
+AYUDA - que hace cada opcion del menu
+
+ 1) TODO            El flujo completo, sin tener que elegir nada: actualiza las DBs, revisa ROMs y discos,
+                    descarga de los torrents lo que falte (convierte CHD -> .hdd/.img) y al FINAL organiza las MRA.
+                    Es lo que se deja corriendo solo.
+ 2) Actualizar DBs  Solo baja lo nuevo de los repos de jd_update.list (compara MD5, no re-descarga lo igual).
+                    Los cores viejos no se borran: pasan a jd_update/backup/cores/. Avisa si hay Linux/MiSTer/menu nuevos.
+ 3) Descargar lo que falta   Revisa que ROMs/discos faltan y los baja de tus torrents via Deluge + FTP.
+ 4) Bajar UN zip    Escribes el nombre exacto de un .zip (ej. sf2.zip); lo trae del torrent y lo deja en la carpeta
+                    ManualRomDownloded/. Si el nombre no existe en los torrents, te lo avisa.
+ 5) Organizar MRA   Crea los accesos por core (_CORE, _A-Z, _DEBUT, _UPDATED, _PAST...) en _@JD_Organizer.
+ 6) Revisar ROMs y discos
+      1 Revisar: dice que MRA cargan y cuales no (solo lee).   2 Igual, y copia de la fuente local si hay.
+      3 Reconstruir zips que se pueden armar con lo que ya tienes.   4 Discos (HDD/IMG/CHD): que piden las MRA y que falta.
+      5 Reescanear la fuente local de ROMs.
+ 7) Torrents
+      1 Magnets -> .torrent (magnets.list).   2 Planear: que zips bajaria (no descarga).   3 Buscar un archivo o juego
+      dentro de los torrents.   4 Bajar solo discos.   5 Bajar solo zips.   6 Ver el arbol del FTP del Appbox.
+ 8) Ver logs        Resultado de la ultima revision, discos, torrents, y el log completo de cada corrida (carpeta logs/).
+ 9) Mantenimiento   Actualizar este script o las listas desde GitHub, deshacer el organizador o los zips reconstruidos,
+                    y marcar que ya actualizaste Linux/MiSTer/menu en la SD con update_all.
+ d) Dry-run         Simula: no descarga, no copia, no crea nada. Util para ver que haria.
+ h) Ayuda           Este texto.      0) Salir / Volver.
+
+Notas: los zips que bajas por torrent llegan a games/mame (o la carpeta que pida cada MRA); nunca se borra nada
+tuyo. Todo lo que ves en pantalla queda guardado en logs/ para depurar.
+"""
+
+
+def cmd_ayuda(root, args):
+    print(HELP_TEXT)
+
+
 def cmd_organize(root, args):
     mode = args.mode
     scan_dirs = list(args.scan or DEFAULT_SCAN)
@@ -4506,7 +4629,7 @@ def cmd_check(root, args, copy=False, rebuild=False):
 
     if copy and source is None:
         if R.need_zips:
-            log(f"\nFaltan {len(R.need_zips)} zip(s) y no hay fuente local: se obtienen de los torrents (descarga: menu 5 > 5, o la opcion 1).")
+            log(f"\nFaltan {len(R.need_zips)} zip(s) y no hay fuente local: se obtienen de los torrents (descarga: menu 3, o la opcion 1).")
         else:
             log("\nNo falta ningun zip por copiar.")
     elif copy:
@@ -4604,6 +4727,10 @@ def run_action(act, root, args):
         cmd_runlog(root, args)
     elif act == "sistema-ok":
         cmd_sistema_ok(root, args)
+    elif act == "manualzip":
+        failed = cmd_manualzip(root, args)
+    elif act == "ayuda":
+        cmd_ayuda(root, args)
     elif act == "github":
         cmd_github(root, args)
     elif act == "github-lists":
@@ -4615,42 +4742,43 @@ def run_action(act, root, args):
     return failed
 
 
-ACCIONES = ["update", "organize", "check", "copy", "rebuild", "rescan", "all", "torrents", "magnets", "disks", "fetch", "ftpscan", "log", "runlog", "sistema-ok", "github", "github-lists",
+ACCIONES = ["update", "organize", "check", "copy", "rebuild", "rescan", "all", "torrents", "magnets", "disks", "fetch", "ftpscan", "log", "runlog", "sistema-ok", "manualzip", "ayuda", "github", "github-lists",
             "undo-organize", "undo-rebuild"]
 # Menu en arbol: (tecla, texto, accion) o (tecla, texto, [submenu]) o (tecla, texto, accion, {ajustes a args}).
 # Los comandos de linea (python3 jd_update.py update, check, ...) no cambian: esto es solo el menu.
 MENU = [
-    ("1", "TODO: actualizar + revisar + descargar lo que falte + organizar (al final)", "all"),
-    ("2", "Actualizar DBs                (descarga lo de jd_update.list)", "update"),
-    ("3", "Organizar MRA                 (_CORE, _A-Z, _DEBUT, _UPDATED...)", "organize"),
-    ("4", "ROMs: revisar, copiar, reconstruir", [
-        ("1", "Revisar                (ROMs + discos CHD/HDD/IMG; solo lee)", "check"),
-        ("2", "Revisar, copiar de la fuente local si la hay (y comprobar discos)", "copy"),
-        ("3", "Reconstruir zips solucionables (con lo que ya tienes)", "rebuild"),
-        ("4", "Reescanear la fuente de ROMs (regenera jd_roms.db)", "rescan"),
+    ("1", "TODO (actualizar, revisar, descargar y organizar)", "all"),
+    ("2", "Actualizar DBs", "update"),
+    ("3", "Descargar lo que falta (torrents)", "fetch"),
+    ("4", "Bajar UN zip por nombre exacto", "manualzip", {"_ask_zip": True}),
+    ("5", "Organizar MRA", "organize"),
+    ("6", "Revisar ROMs y discos", [
+        ("1", "Revisar ROMs y discos (solo lee)", "check"),
+        ("2", "Revisar y copiar de la fuente local", "copy"),
+        ("3", "Reconstruir zips solucionables", "rebuild"),
+        ("4", "Discos (HDD/IMG/CHD): que falta", "disks"),
+        ("5", "Reescanear la fuente local", "rescan"),
     ]),
-    ("5", "Torrents y discos (CHD / HDD / IMG)", [
-        ("1", "Magnets -> .torrent     (magnets.list; pide solo metadatos a tu Deluge)", "magnets"),
-        ("2", "Discos: que MRA piden HDD/IMG/CHD y cuales faltan (solo revisa)", "disks"),
-        ("3", "Zips: planear que bajar de los torrents (solo planea)", "torrents"),
-        ("4", "Buscar un archivo o juego dentro de los torrents", "torrents", {"_ask_find": True}),
-        ("5", "DESCARGAR Y CONVERTIR todo lo que falta (zips + CHD -> .hdd/.img) via tu Deluge", "fetch"),
-        ("6", "Descargar y convertir SOLO discos (CHD)", "fetch", {"fetch_only": "disks"}),
-        ("7", "Descargar SOLO zips de ROMs", "fetch", {"fetch_only": "zips"}),
-        ("8", "Ver el arbol del FTP del Appbox (para localizar donde baja Deluge)", "ftpscan"),
+    ("7", "Torrents", [
+        ("1", "Magnets -> .torrent", "magnets"),
+        ("2", "Planear zips (no descarga)", "torrents"),
+        ("3", "Buscar un archivo o juego", "torrents", {"_ask_find": True}),
+        ("4", "Bajar solo discos (CHD)", "fetch", {"fetch_only": "disks"}),
+        ("5", "Bajar solo zips", "fetch", {"fetch_only": "zips"}),
+        ("6", "Arbol del FTP del Appbox", "ftpscan"),
     ]),
-    ("6", "Ver logs", [
-        ("1", "Revision de ROMs (JD_Check.log)", "log", {"log": CHECK_LOG}),
-        ("2", "Discos (JD_Discos.log)", "log", {"log": DISKS_LOG}),
-        ("3", "Torrents (JD_Torrents.log)", "log", {"log": TORRENT_LOG}),
-        ("4", "Logs de cada corrida (carpeta logs/)", "runlog"),
+    ("8", "Ver logs", [
+        ("1", "Revision de ROMs", "log", {"log": CHECK_LOG}),
+        ("2", "Discos", "log", {"log": DISKS_LOG}),
+        ("3", "Torrents", "log", {"log": TORRENT_LOG}),
+        ("4", "Cada corrida (carpeta logs/)", "runlog"),
     ]),
-    ("7", "Mantenimiento", [
-        ("1", "Actualizar el script y las listas desde GitHub", "github"),
-        ("2", "Actualizar solo las listas (jd_update.list, jd_exclude.list)", "github-lists"),
+    ("9", "Mantenimiento", [
+        ("1", "Actualizar script y listas desde GitHub", "github"),
+        ("2", "Actualizar solo las listas", "github-lists"),
         ("3", "Deshacer el organizador", "undo-organize"),
-        ("4", "Deshacer los zips creados por 'Reconstruir'", "undo-rebuild"),
-        ("5", "Marcar que ya actualice Linux/MiSTer/menu en la SD (update_all)", "sistema-ok"),
+        ("4", "Deshacer zips de 'Reconstruir'", "undo-rebuild"),
+        ("5", "Marcar Linux/MiSTer/menu ya actualizados en la SD", "sistema-ok"),
     ]),
 ]
 
@@ -4668,6 +4796,15 @@ def _run_leaf(act, extra, root, args):
         if not txt:
             return True
         extra["find"] = txt
+    if extra.pop("_ask_zip", False):
+        try:
+            txt = input("Nombre exacto del zip (ej. sf2.zip): ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return True
+        if not txt:
+            return True
+        extra["zip"] = txt
     for k, v in extra.items():
         saved[k] = getattr(args, k, None)
         setattr(args, k, v)
@@ -4684,7 +4821,7 @@ def _run_leaf(act, extra, root, args):
     if _RESTART:
         print("\nEl script se actualizo: vuelve a ejecutarlo para usar la version nueva.")
         return False
-    if act not in ("log", "runlog"):
+    if act not in ("log", "runlog", "ayuda"):
         try:
             input("\nEnter para continuar...")
         except (EOFError, KeyboardInterrupt):
@@ -4700,8 +4837,7 @@ def run_menu(title, items, root, args, top=False):
         print(f"\n===== {title} =====" + (f"   v{VERSION}   Raiz: {root}" if top else ""))
         for it in items:
             print(f" {it[0]}) {it[1]}" + ("   >" if isinstance(it[2], list) else ""))
-        print(f" d) Dry-run (simular, no cambia nada): {'SI' if args.dry_run else 'no'}")
-        print(" 0) " + ("Salir" if top else "Volver"))
+        print(f" d) Dry-run: {'SI' if args.dry_run else 'no'}   h) Ayuda   0) " + ("Salir" if top else "Volver"))
         try:
             op = input("Opcion: ").strip().lower()
         except (EOFError, KeyboardInterrupt):
@@ -4713,6 +4849,9 @@ def run_menu(title, items, root, args, top=False):
             return not top
         if op == "d":
             args.dry_run = not args.dry_run
+            continue
+        if op in ("h", "?", "ayuda"):
+            print(HELP_TEXT)
             continue
         it = keys.get(op)
         if it is None:
@@ -4874,6 +5013,7 @@ def main():
     ap.add_argument("--cores-dir", default=DEFAULT_CORES_DIR, help=f"carpeta de los .rbf (def. {DEFAULT_CORES_DIR})")
     ap.add_argument("--source", default=SOURCE_DIR, help="carpeta fuente de ROMs merged (def. la fija del script)")
     ap.add_argument("--confirm-secs", type=int, default=FETCH_CONFIRM_SECS, help="fetch: segundos de espera antes de descargar sola (0 = sin preguntar)")
+    ap.add_argument("--zip", metavar="NOMBRE.zip", help="manualzip: nombre exacto del zip a traer de los torrents a ManualRomDownloded/")
     ap.add_argument("--keep-versions", type=int, default=KEEP_CORE_VERSIONS, help="update: versiones de cada core que se dejan en su carpeta (las demas van a backup/cores)")
     ap.add_argument("--version", action="version", version=f"JD Update v{VERSION} ({VERSION_DATE})")
     ap.add_argument("--fetch-only", choices=["zips", "disks"], help="fetch: solo zips de ROMs o solo discos")
