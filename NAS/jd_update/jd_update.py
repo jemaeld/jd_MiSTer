@@ -83,6 +83,7 @@ CHECK_SCAN = ["_Arcade", "_Ongo", ORGANIZER]        # donde las busca la revisio
 DEFAULT_ROM_DIRS = ["games/mame", "games/hbmame"]
 DEFAULT_CORES_DIR = "_Arcade/cores"
 # Version del script: se muestra en el menu, en los logs y con --version. Subela en cada cambio.
+#   1.4.1 (2026-11-28)  sin carpeta sd/: avisa cuando hay Linux / MiSTer / menu.rbf nuevos (lo que solo update_all en la MiSTer puede poner); accion sistema-ok.
 #   1.4.0 (2026-11-28)  nunca se borran cores viejos: van a backup/cores/; lo reemplazado (MiSTer, .rbf) a backup/replaced/;
 #                       DB oficial Distribution_MiSTer + kit minimo para la SD (sd/: MiSTer, menu.rbf, linux).
 #   1.3.1 (2026-11-28)  update: si varias DBs traen la misma ruta, gana la primera de la lista (antes se pisaban y se re-descargaban en cada corrida).
@@ -91,7 +92,7 @@ DEFAULT_CORES_DIR = "_Arcade/cores"
 #   1.1.0 (2026-11-24)  fetch: cuenta regresiva de 60 s y descarga sola (sin terminal: sin preguntar); _PAST DEBUT y _PAST UPDATED guardan los ultimos 10 updates (antes 3).
 #   1.0.0 (2026-11-20)  primera version numerada: descarga selectiva por Deluge+FTP, conversion CHD con chdman,
 #                       sin fuente local, comprobacion de discos dentro de revisar/todo, FTP 'base'/prefijos.
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 VERSION_DATE = "2026-11-28"
 
 # Fuente local de ROMs (opcional). Vacia = sin fuente local: los zips y discos se obtienen SOLO de los torrents.
@@ -436,11 +437,9 @@ def download_one(url, path, entry):
 
 # ---------------------------------------------------------------------
 #  Versiones viejas de cores: NUNCA se borran, se mueven a backup/
-#  Kit minimo para la SD (MiSTer, menu.rbf, linux) en sd/
+#  Aviso de Linux / MiSTer / menu.rbf nuevos (se ponen con update_all en la MiSTer)
 # ---------------------------------------------------------------------
 BACKUP_DIR = "backup"
-SD_DIR = "sd"
-SD_STATE = "JD_SD_state.json"
 KEEP_CORE_VERSIONS = 1
 RE_CORE_DATED = re.compile(r"^(.+)_(\d{8})\.rbf$", re.I)
 BACKUP_CTX = {"root": None, "stamp": time.strftime("%Y%m%d_%H%M%S")}
@@ -542,79 +541,68 @@ def backup_old_cores(root, dry_run, keep=None):
     return done
 
 
-def _find_7z():
-    for n in ("7z", "7za", "7zr", "7zz"):
-        p = shutil.which(n)
-        if p:
-            return p
-    return None
+SYS_STATE = "JD_System_state.json"
+SYS_INFO = {}
 
 
-def sd_kit(root, dry_run):
-    """Prepara sd/ con lo minimo que vive en la SD: MiSTer, menu.rbf y la ultima imagen de Linux."""
-    root = Path(root)
-    sd = STATE_DIR / SD_DIR
-    st_path = STATE_DIR / SD_STATE
+def _sys_current():
+    cur = {}
+    lx = LINUX_INFO.get("linux") or {}
+    if lx.get("version"):
+        cur["Linux"] = str(lx["version"])
+    for k, label in (("MiSTer", "MiSTer (programa principal)"), ("menu.rbf", "menu.rbf")):
+        if SYS_INFO.get(k):
+            cur[label] = SYS_INFO[k][:8]
+    return cur
+
+
+def _sys_load():
     try:
-        st = json.loads(st_path.read_text(encoding="utf-8"))
+        return json.loads((STATE_DIR / SYS_STATE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        st = {}
-    log("\n--- Kit minimo para la SD (sd/) ---")
-    if dry_run:
-        log("(dry-run) no se toca sd/")
-        return
-    sd.mkdir(parents=True, exist_ok=True)
-    changed = []
-    for name in ("MiSTer", "menu.rbf"):
-        src = root / name
-        if not src.is_file():
-            continue
-        dst = sd / name
-        if dst.is_file() and dst.stat().st_size == src.stat().st_size and md5_of(dst) == md5_of(src):
-            continue
-        if dst.exists():
-            old = STATE_DIR / BACKUP_DIR / "replaced" / BACKUP_CTX["stamp"] / ("sd_" + name)
-            old.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(str(dst), str(old))
-        shutil.copy2(str(src), str(dst))
-        changed.append(name)
-    info = LINUX_INFO.get("linux") or {}
-    ver = str(info.get("version") or "")
-    if info.get("url") and ver and st.get("linux_version") != ver:
-        fname = info["url"].rsplit("/", 1)[-1]
-        target = sd / fname
-        log(f"Linux nuevo: {ver} (antes: {st.get('linux_version', 'ninguno')}). Descargando {fname} ({int(info.get('size', 0)) // 1048576} MB)...")
-        try:
-            download_one(info["url"], target, {"hash": info.get("hash"), "size": info.get("size")})
-            for old in sd.glob("linux_release_*.7z"):
-                if old != target:
-                    dst = STATE_DIR / BACKUP_DIR / "replaced" / BACKUP_CTX["stamp"] / old.name
-                    dst.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.move(str(old), str(dst))
-            st["linux_version"] = ver
-            st["linux_file"] = fname
-            changed.append("linux " + ver)
-            z = _find_7z()
-            if z:
-                out = sd / "linux"
-                out.mkdir(exist_ok=True)
-                r = subprocess.run([z, "x", "-y", f"-o{out}", str(target)], capture_output=True, text=True)
-                log("  Linux extraido en sd/linux/" if r.returncode == 0 else f"  [!] no pude extraer con {z}: {r.stderr[-200:]}")
-            else:
-                log("  (no hay 7z en este equipo: extrae el .7z en tu PC y copia su contenido a la carpeta linux/ de la SD)")
-        except Exception as e:  # noqa
-            log(f"  [!] no pude bajar el Linux: {e}")
+        return {}
+
+
+def _sys_save(st):
     try:
-        st_path.write_text(json.dumps(st, indent=1), encoding="utf-8")
+        (STATE_DIR / SYS_STATE).write_text(json.dumps(st, indent=1, ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass
-    (sd / "LEEME.txt").write_text(
-        "Kit minimo para la SD del MiSTer (lo genera jd_update.py).\n"
-        "Solo hace falta copiarlo a la SD cuando cambie: MiSTer y menu.rbf a la raiz de la SD;\n"
-        "el contenido de linux_release_*.7z (carpeta linux/) a la carpeta linux/ de la SD.\n"
-        f"Linux actual: {st.get('linux_version', '?')}\n", encoding="utf-8")
-    log("Cambios en el kit: " + (", ".join(changed) if changed else "ninguno (sd/ ya esta al dia)"))
-    log(f"Carpeta: {sd}")
+
+
+def system_notice(show_ok=False):
+    """Avisa si el Linux / MiSTer / menu.rbf oficiales son distintos a los que marcaste como ya puestos en la SD."""
+    cur = _sys_current()
+    if not cur:
+        return
+    st = _sys_load()
+    applied = st.get("applied") or {}
+    st["seen"] = cur
+    _sys_save(st)
+    diffs = [(k, applied.get(k), v) for k, v in cur.items() if applied.get(k) != v]
+    if not diffs:
+        if show_ok:
+            log("\nLinux / MiSTer / menu: al dia segun lo que marcaste (" + st.get("applied_date", "?") + ").")
+        return
+    log("\n" + "!" * 66)
+    log("  AVISO: hay cosas oficiales que SOLO se actualizan en la MiSTer (update_all):")
+    for k, old, new in diffs:
+        log(f"    - {k}: oficial {new}  (marcado en la SD: {old or 'sin referencia'})")
+    log("  Corre update_all en la MiSTer (solo para esto). Cuando termines, marca que ya esta:")
+    log("      python3 jd_update.py sistema-ok      (o menu 7 > 5)")
+    log("!" * 66)
+
+
+def cmd_sistema_ok(root, args):
+    cur = _sys_load().get("seen") or {}
+    if not cur:
+        log("Aun no hay versiones vistas: corre primero 'Actualizar DBs' (con la DB oficial en jd_update.list).")
+        return
+    st = _sys_load()
+    st["applied"] = dict(cur)
+    st["applied_date"] = time.strftime("%Y-%m-%d")
+    _sys_save(st)
+    log("Marcado: la SD de la MiSTer ya tiene -> " + ", ".join(f"{k} {v}" for k, v in cur.items()))
 
 
 def plan_file(rel_path, entry, dest, tag_dict, pos, neg, fast):
@@ -727,6 +715,8 @@ def process_db(db_cfg, glob_cfg, dest, workers, dry_run, fast):
         status, path = plan_file(rel_path, entry, dest, tag_dict, pos, neg, fast)
         if status in ("todo", "skip"):
             CLAIMED[rel_path] = db_cfg["id"]
+            if rel_path in ("MiSTer", "menu.rbf") and entry.get("hash"):
+                SYS_INFO[rel_path] = str(entry["hash"])
         if status == "todo":
             todo.append((rel_path, path, entry, file_url(entry, rel_path, base_url)))
         elif status == "skip":
@@ -858,6 +848,7 @@ def run_update(args, root):
     total = {"ok": 0, "skipped": 0, "failed": 0}
     CLAIMED.clear()
     LINUX_INFO.clear()
+    SYS_INFO.clear()
     BACKUP_CTX["root"] = root
     HASHES.load(root, not args.no_hash_cache)
     try:
@@ -870,7 +861,8 @@ def run_update(args, root):
     record_history(root, args.dry_run, args.mode)
     try:
         backup_old_cores(root, args.dry_run, getattr(args, "keep_versions", None))
-        sd_kit(root, args.dry_run)
+        if not args.dry_run:
+            system_notice()
     except Exception as e:  # noqa
         log(f"[!] backup/kit SD: {e}")
     if not args.fast and (HASHES.hits or HASHES.reads):
@@ -4594,6 +4586,8 @@ def run_action(act, root, args):
             args.skip_disks_scan = False
         log("\n##### 4/4  ORGANIZAR MRA POR CORE (al final, con todo ya descargado) #####")
         cmd_organize(root, args)
+        if not args.dry_run:
+            system_notice(show_ok=True)
     elif act == "torrents":
         cmd_torrents(root, args)
     elif act == "disks":
@@ -4608,6 +4602,8 @@ def run_action(act, root, args):
         cmd_log(root, args)
     elif act == "runlog":
         cmd_runlog(root, args)
+    elif act == "sistema-ok":
+        cmd_sistema_ok(root, args)
     elif act == "github":
         cmd_github(root, args)
     elif act == "github-lists":
@@ -4619,7 +4615,7 @@ def run_action(act, root, args):
     return failed
 
 
-ACCIONES = ["update", "organize", "check", "copy", "rebuild", "rescan", "all", "torrents", "magnets", "disks", "fetch", "ftpscan", "log", "runlog", "github", "github-lists",
+ACCIONES = ["update", "organize", "check", "copy", "rebuild", "rescan", "all", "torrents", "magnets", "disks", "fetch", "ftpscan", "log", "runlog", "sistema-ok", "github", "github-lists",
             "undo-organize", "undo-rebuild"]
 # Menu en arbol: (tecla, texto, accion) o (tecla, texto, [submenu]) o (tecla, texto, accion, {ajustes a args}).
 # Los comandos de linea (python3 jd_update.py update, check, ...) no cambian: esto es solo el menu.
@@ -4654,6 +4650,7 @@ MENU = [
         ("2", "Actualizar solo las listas (jd_update.list, jd_exclude.list)", "github-lists"),
         ("3", "Deshacer el organizador", "undo-organize"),
         ("4", "Deshacer los zips creados por 'Reconstruir'", "undo-rebuild"),
+        ("5", "Marcar que ya actualice Linux/MiSTer/menu en la SD (update_all)", "sistema-ok"),
     ]),
 ]
 
