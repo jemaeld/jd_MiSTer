@@ -105,3 +105,7 @@ db_url = https://raw.githubusercontent.com/rossops/Arcade-SegaYBoard_MiSTer/main
 
 [decoryah/MiSTer_decoryah]
 db_url = https://raw.githubusercontent.com/decoryah/MiSTer_decoryah/db/db.json.zip
+
+[pinedra_gpu]
+# Requisito de los ports MVC2 / CVS2 Naomi (gibletto).
+db_url = https://pinedra.ai/install/pinedra_gpu.json.zip
