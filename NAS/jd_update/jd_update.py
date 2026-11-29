@@ -60,6 +60,7 @@ import threading
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from collections import Counter, defaultdict
@@ -83,6 +84,7 @@ CHECK_SCAN = ["_Arcade", "_Ongo", ORGANIZER]        # donde las busca la revisio
 DEFAULT_ROM_DIRS = ["games/mame", "games/hbmame"]
 DEFAULT_CORES_DIR = "_Arcade/cores"
 # Version del script: se muestra en el menu, en los logs y con --version. Subela en cada cambio.
+#   1.6.0 (2026-11-28)  fuentes GitHub sin DB (seccion con github = usuario/repo y get = origen -> destino), p.ej. NGage, VSmile, Pippin.
 #   1.5.0 (2026-11-28)  menu reorganizado y simple + ayuda (h); nueva opcion: bajar UN zip por nombre exacto a ManualRomDownloded/.
 #   1.4.1 (2026-11-28)  sin carpeta sd/: avisa cuando hay Linux / MiSTer / menu.rbf nuevos (lo que solo update_all en la MiSTer puede poner); accion sistema-ok.
 #   1.4.0 (2026-11-28)  nunca se borran cores viejos: van a backup/cores/; lo reemplazado (MiSTer, .rbf) a backup/replaced/;
@@ -93,7 +95,7 @@ DEFAULT_CORES_DIR = "_Arcade/cores"
 #   1.1.0 (2026-11-24)  fetch: cuenta regresiva de 60 s y descarga sola (sin terminal: sin preguntar); _PAST DEBUT y _PAST UPDATED guardan los ultimos 10 updates (antes 3).
 #   1.0.0 (2026-11-20)  primera version numerada: descarga selectiva por Deluge+FTP, conversion CHD con chdman,
 #                       sin fuente local, comprobacion de discos dentro de revisar/todo, FTP 'base'/prefijos.
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 VERSION_DATE = "2026-11-28"
 
 # Fuente local de ROMs (opcional). Vacia = sin fuente local: los zips y discos se obtienen SOLO de los torrents.
@@ -172,7 +174,17 @@ def parse_inis(ini_files):
                 if "filter" in items:
                     glob_cfg["filter"] = items["filter"]
                 continue
-            if "db_url" not in items or sec in seen:
+            if sec in seen:
+                continue
+            if items.get("github"):
+                seen.add(sec)
+                dbs.append({"id": sec, "url": None, "filter": None, "github": items["github"].strip(),
+                            "branch": items.get("branch", "main").strip() or "main",
+                            "get": [x.strip() for x in items.get("get", "").splitlines() if "->" in x],
+                            "sdget": [x.strip() for x in items.get("sdget", "").splitlines() if "->" in x],
+                            "note": items.get("note", "")})
+                continue
+            if "db_url" not in items:
                 continue
             seen.add(sec)
             dbs.append({"id": sec, "url": items["db_url"], "filter": items.get("filter")})
@@ -554,6 +566,7 @@ def _sys_current():
     for k, label in (("MiSTer", "MiSTer (programa principal)"), ("menu.rbf", "menu.rbf")):
         if SYS_INFO.get(k):
             cur[label] = SYS_INFO[k][:8]
+    cur.update(SYS_EXTRA)
     return cur
 
 
@@ -586,10 +599,14 @@ def system_notice(show_ok=False):
             log("\nLinux / MiSTer / menu: al dia segun lo que marcaste (" + st.get("applied_date", "?") + ").")
         return
     log("\n" + "!" * 66)
-    log("  AVISO: hay cosas oficiales que SOLO se actualizan en la MiSTer (update_all):")
+    log("  AVISO: hay cosas que van en la SD de la MiSTer (no pasan por CIFS):")
     for k, old, new in diffs:
         log(f"    - {k}: oficial {new}  (marcado en la SD: {old or 'sin referencia'})")
-    log("  Corre update_all en la MiSTer (solo para esto). Cuando termines, marca que ya esta:")
+    for k, old, new in diffs:
+        if k in SYS_NOTES:
+            log(f"    * {k}: {SYS_NOTES[k]}")
+    log("  Linux/MiSTer/menu: corre update_all en la MiSTer (solo para eso). Archivos propios (p.ej. MiSTer_ngage):"
+        f" estan en {STATE_DIR / 'sd'}, copialos a la SD. Cuando termines, marca que ya esta:")
     log("      python3 jd_update.py sistema-ok      (o menu 9 > 5)")
     log("!" * 66)
 
@@ -604,6 +621,101 @@ def cmd_sistema_ok(root, args):
     st["applied_date"] = time.strftime("%Y-%m-%d")
     _sys_save(st)
     log("Marcado: la SD de la MiSTer ya tiene -> " + ", ".join(f"{k} {v}" for k, v in cur.items()))
+
+
+# ---------------------------------------------------------------------
+#  Fuentes GitHub sin DB: se toma la lista de archivos del repo (API) y se copian a su destino
+# ---------------------------------------------------------------------
+SYS_EXTRA = {}
+SYS_NOTES = {}
+
+
+def git_blob_sha1(path):
+    h = hashlib.sha1()
+    h.update(b"blob %d\0" % path.stat().st_size)
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _gh_plan(blobs, rules):
+    """[(ruta_en_repo, destino_relativo)] segun las reglas 'origen -> destino'."""
+    out = []
+    for rule in rules:
+        src, dst = [x.strip() for x in rule.split("->", 1)]
+        dst = dst.strip("/").replace("\\", "/")
+        dst = "" if dst in (".", "") else dst
+        if src.endswith("/"):
+            for pth in sorted(blobs):
+                if pth.startswith(src):
+                    out.append((pth, (dst + "/" if dst else "") + pth[len(src):]))
+        elif any(c in src for c in "*?["):
+            cands = sorted(pth for pth in blobs if fnmatch.fnmatchcase(pth, src))
+            if cands:  # solo la mas nueva (los .rbf llevan fecha en el nombre)
+                pth = cands[-1]
+                out.append((pth, (dst + "/" if dst else "") + pth.rsplit("/", 1)[-1]))
+        elif src in blobs:
+            out.append((src, (dst + "/" if dst else "") + src.rsplit("/", 1)[-1]))
+        else:
+            log(f"  [!] no existe en el repo: {src}")
+    return out
+
+
+def process_github(cfg, root, dry_run):
+    res = {"ok": 0, "skipped": 0, "failed": 0}
+    repo, br = cfg["github"], cfg["branch"]
+    log(f"\n=== {cfg['id']} (GitHub {repo}@{br}) ===")
+    try:
+        tree = json.loads(http_get(f"https://api.github.com/repos/{repo}/git/trees/{br}?recursive=1"))
+    except Exception as e:  # noqa
+        log(f"[X] No pude leer el repo: {e}")
+        res["failed"] += 1
+        return res
+    blobs = {t["path"]: t for t in tree.get("tree", []) if t.get("type") == "blob"}
+    jobs = [(a, b, root, False) for a, b in _gh_plan(blobs, cfg["get"])]
+    jobs += [(a, b, STATE_DIR / "sd", True) for a, b in _gh_plan(blobs, cfg["sdget"])]
+    for src, rel, base, is_sd in jobs:
+        info = blobs[src]
+        dest = Path(base) / rel
+        if is_sd:
+            SYS_EXTRA[f"{cfg['id']}: {Path(rel).name}"] = info["sha"][:8]
+            if cfg.get("note"):
+                SYS_NOTES[f"{cfg['id']}: {Path(rel).name}"] = cfg["note"]
+        elif CLAIMED.get(rel, cfg["id"]) != cfg["id"]:
+            res["skipped"] += 1
+            continue
+        else:
+            CLAIMED[rel] = cfg["id"]
+        if dest.is_file() and dest.stat().st_size == info.get("size") and git_blob_sha1(dest) == info["sha"]:
+            res["skipped"] += 1
+            continue
+        if superseded_core(dest):
+            res["skipped"] += 1
+            continue
+        if dry_run:
+            log(f"  (dry-run) bajaria {src} -> {rel}")
+            res["ok"] += 1
+            continue
+        url = f"https://raw.githubusercontent.com/{repo}/{br}/" + urllib.parse.quote(src)
+        try:
+            data = http_get(url, timeout=120)
+            if hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() != info["sha"]:
+                raise RuntimeError("el archivo bajado no coincide con el del repo")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            existed = dest.exists()
+            backup_replaced(dest)
+            tmp = dest.with_name(dest.name + ".part")
+            tmp.write_bytes(data)
+            os.replace(tmp, dest)
+            note_change(dest, existed)
+            res["ok"] += 1
+            log(f"  {'actualizado' if existed else 'nuevo'}: {rel}" + ("  [para la SD]" if is_sd else ""))
+        except Exception as e:  # noqa
+            res["failed"] += 1
+            log(f"  [X] {src}: {e}")
+    log(f"  {res['ok']} descargados, {res['skipped']} al dia, {res['failed']} fallidos")
+    return res
 
 
 def plan_file(rel_path, entry, dest, tag_dict, pos, neg, fast):
@@ -850,11 +962,16 @@ def run_update(args, root):
     CLAIMED.clear()
     LINUX_INFO.clear()
     SYS_INFO.clear()
+    SYS_EXTRA.clear()
+    SYS_NOTES.clear()
     BACKUP_CTX["root"] = root
     HASHES.load(root, not args.no_hash_cache)
     try:
         for d in dbs:
-            r = process_db(d, glob_cfg, root, args.workers, args.dry_run, args.fast)
+            if d.get("github"):
+                r = process_github(d, root, args.dry_run)
+            else:
+                r = process_db(d, glob_cfg, root, args.workers, args.dry_run, args.fast)
             for k in total:
                 total[k] += r[k]
     finally:

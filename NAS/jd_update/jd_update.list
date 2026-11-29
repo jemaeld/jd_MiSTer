@@ -109,3 +109,30 @@ db_url = https://raw.githubusercontent.com/decoryah/MiSTer_decoryah/db/db.json.z
 [pinedra_gpu]
 # Requisito de los ports MVC2 / CVS2 Naomi (gibletto).
 db_url = https://pinedra.ai/install/pinedra_gpu.json.zip
+
+# --- Cores de GitHub sin DB (se leen de su carpeta releases/) ---
+[NGage]
+github = nortido/NGage-MiSTer
+branch = main
+get =
+    releases/NGage_*.rbf -> _Console
+    releases/ngage_mon.bin -> games/NGage
+    releases/ngage_patch.txt -> games/NGage
+    releases/Presets/ -> Presets
+    releases/Filters/ -> Filters
+sdget =
+    releases/MiSTer_ngage -> .
+note = copia MiSTer_ngage a la raiz de la SD y deja en MiSTer.ini: [NGage] main=MiSTer_ngage (rbf, MiSTer_ngage, ngage_mon.bin y ngage_patch.txt se actualizan juntos)
+
+[VSmile]
+github = christopher-roelofs/VSmile_MiSTer
+branch = main
+get =
+    releases/VSmile_*.rbf -> _Console
+
+[ApplePippin]
+# Necesita un Main_MiSTer con soporte de CD Pippin (rama pippin-cdrom de danifunker/Main_MiSTer) y games/Pippin/boot.rom
+github = danifunker/ApplePippin_MiSTer
+branch = main
+get =
+    releases/BandaiPippin_*.rbf -> _Console
