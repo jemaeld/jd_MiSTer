@@ -63,6 +63,19 @@ Para leer `JD_Check.log` sin salir de la terminal: menú 6 (Ver logs), o `python
 
 Para traer de aquí el script y las listas (`jd_update.list`, `jd_exclude.list`) a tu NAS: menú 7 → 1, o `python3 jd_update.py github` (`github-lists` solo trae las listas). Muestra qué cambia, pide confirmación y guarda copia `.bak`.
 
+## Tools
+
+`Tools/nas_explorer.py` es un explorador de archivos con 2 zonas para el NAS, por SSH. Corre en tu PC (no en el MiSTer ni en el NAS).
+
+```
+sudo apt install python3-tk python3-paramiko
+python3 Tools/nas_explorer.py
+```
+
+- Copiar, cortar, pegar, renombrar, nueva carpeta, eliminar (a una papelera propia) y enlaces simbólicos entre zonas, todo desde el clic derecho.
+- Las copias y movimientos corren dentro del NAS, en segundo plano, con barra de progreso; siguen aunque cierres la app.
+- Historial con deshacer (Ctrl+Z). Ajusta host, usuario y rutas iniciales al inicio del script (`DEFECTO`).
+
 ## Configuración
 
 `Backups/MiSTer.ini` es mi `MiSTer.ini` (salida HDMI a 2560x1440, HDR, integer scale y el `main` de Zaparoo). Se guarda aquí como respaldo y no en la raíz a propósito: así Downloader no sobrescribe el `MiSTer.ini` activo en `/media/fat/`. Para usarlo, cópialo a `/media/fat/MiSTer.ini`.
@@ -73,6 +86,7 @@ Para traer de aquí el script y las listas (`jd_update.list`, `jd_exclude.list`)
 Scripts/              Scripts para MiSTer (se instalan en /media/fat/Scripts)
 _Arcade/@JD_Extras/   MRAs extras (se instalan en /media/fat/_Arcade/@JD_Extras)
 Backups/              Respaldo de configuración (MiSTer.ini)
+Tools/                Herramientas para PC (explorador del NAS por SSH)
 external_files.csv    Archivos externos que se descargan desde otras URLs
 .github/workflows/    Workflow que genera db.json.zip en la rama "db"
 ```
