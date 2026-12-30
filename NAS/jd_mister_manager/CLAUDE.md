@@ -31,11 +31,26 @@ Objetivo: dejar instalado y funcionando el contenedor `jd-mister` en el Synology
 6. `jd verify-all` (mensual, opcional): ignora la caché y revalida todo para detectar corrupción.
 7. Si la caché crece (>50 000 archivos) migrar a SQLite.
 
+## MQTT: iniciar sin ejecuciones falsas
+Tópicos (prefijo `jd_mister`): `cmd` (entrada), `ack` (respuesta), `estado`, `resumen`, `aviso`, `disponible` (LWT online/offline, retenido).
+Orden de inicio: publicar en `jd_mister/cmd` el JSON `{"action":"all","id":"<uuid>","ts":<epoch>}`. Acciones permitidas (lista blanca): `all`, `dry-run`, `cancel`. Cualquier otra se rechaza.
+Protecciones, TODAS obligatorias:
+1. Se ignoran los mensajes `retain=true` en `cmd` (un retenido se reentregaría en cada reconexión). Nadie debe publicar `cmd` con retain; el contenedor lo documenta y lo ignora.
+2. Sesión limpia al conectar (`clean_session=True`): no se acumulan mensajes pendientes mientras estuvo caído.
+3. Deduplicación por `id`: los últimos 200 ids se guardan en `/config/mqtt_ids.json`; un id repetido (QoS 1 puede duplicar, o el cliente reenvía) se descarta aunque el contenedor se reinicie.
+4. Frescura: si `ts` tiene más de 60 s de antigüedad respecto al reloj del contenedor, se rechaza (repetición tardía).
+5. Sin `id` (p. ej. botón de Home Assistant con carga fija `PRESS`): se acepta, pero con enfriamiento de 120 s por acción tras cualquier inicio.
+6. Candado único compartido por botón web, API, cron y MQTT (`/config/run.lock` con pid y hora): si hay una corrida activa, la orden se rechaza con `ack` = `{"ok":false,"motivo":"ocupado"}`. Nunca se encola.
+7. Una corrida fallida NO se reintenta sola. El enfriamiento también cuenta tras fallo.
+8. Reconectar al broker, arrancar el contenedor o recibir el LWT jamás inician una corrida; solo un `cmd` válido y nuevo lo hace.
+9. Cada orden recibida deja una línea en el log (`mqtt: orden all id=… aceptada|rechazada motivo`) y un `ack`.
+Pruebas obligatorias antes de dar por listo: (a) mismo id dos veces → una sola corrida; (b) 5 órdenes seguidas sin id → una sola corrida; (c) orden retenida → ignorada; (d) reiniciar el contenedor con el broker reenviando → cero corridas; (e) orden durante una corrida → rechazada con `ocupado`; (f) ts viejo → rechazado.
+
 ## Tareas (en orden; marca cada una al terminar)
 1. Crear `NAS/jd_mister_manager/` con: `Dockerfile`, `docker-compose.yml`, `app/` (api.py, scheduler.py, mqtt.py), `web/` (HTML/JS estático según el diseño: https://claude.ai/artifact/3yNtfNTDzaAo5zhtwfc43a), `jd` (script wrapper), `VERSION`.
 2. Añadir a jd_update.py un modo `--json-events` (una línea JSON por evento: fase, archivo, progreso) sin quitar la salida normal.
 3. Implementar API: `POST /api/run/{action}`, `GET /api/status`, `GET /api/logs/{id}` (SSE), `POST /api/cancel`, `GET/PUT /api/sources` (lee/escribe jd_update.list con respaldo), `POST /api/zip` (bajar un ZIP por nombre exacto), `POST /api/system-ok`.
-4. Implementar MQTT: publicar en `jd_mister/estado` (idle|running|ok|error), `jd_mister/resumen` (JSON con descargas, convertidos, errores, duración) y `jd_mister/aviso` (nuevo Linux/MiSTer/menu). Autodiscovery de Home Assistant opcional (`homeassistant/sensor/jd_mister/...`).
+4. Implementar MQTT (ver sección "MQTT: iniciar sin ejecuciones falsas" y `ESTANDAR_DISENO_Y_PROCESO.md`): publicar estado/resumen/aviso y recibir órdenes de inicio con las protecciones descritas.
 5. Planificador interno con `JD_CRON`; respeta el candado.
 6. Construir la imagen multi-arch con `docker buildx` o en GitHub Actions → `ghcr.io/jemaeld/jd-mister`.
 7. Instalar en el NAS (ver abajo) y probar con `--dry-run` primero.
