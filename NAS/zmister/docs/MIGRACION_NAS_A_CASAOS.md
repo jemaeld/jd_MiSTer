@@ -24,7 +24,7 @@ Regla: el proceso va donde está el dato. Si el dato se mueve a CasaOS, el conte
    - A) La carpeta MiSTer_NEO se mueve físicamente a CasaOS: montar como /data. Cambio ideal, el MD5 vuelve a ser local.
    - B) La carpeta se queda en el NAS: montar NFS (preferible a CIFS en Linux) en el host y pasarlo como /data. El MD5 solo se recalcula cuando cambia tamaño/fecha, así que tras la primera corrida es tolerable; chdman sí sufrirá: convertir en un directorio temporal local de CasaOS y mover el resultado.
 4. Instalar el compose en CasaOS (misma imagen; solo cambian las rutas de los volúmenes).
-5. Verificar con simulacro: `docker exec zmister zm all --dry-run`. Debe decir "0 descargas" si la caché viajó bien.
+5. Verificar con simulacro: `docker exec zmister zm dry-run`. Debe decir "0 descargas" si la caché viajó bien.
 6. Cambiar el enlace del panel de CasaOS y apagar definitivamente el del NAS.
 
 ## 4. Qué hace portátil al diseño (no romper)

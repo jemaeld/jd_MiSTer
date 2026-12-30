@@ -1,7 +1,7 @@
 # Versiones y logo — zMiSter
 
 ## Nombre
-El proyecto se llama **zMiSter 2.0** (antes "zMiSter 2.0"). El motor interno sigue siendo `jd_update.py` (versión propia, hoy 1.7.0).
+El proyecto se llama **zMiSter 2.0** (antes "JD MiSTer Manager"). El motor interno sigue siendo `jd_update.py` (versión propia, hoy 1.7.0).
 
 ## Numeración X.Y.Z
 | Cambia | Cuándo | Ejemplo |
