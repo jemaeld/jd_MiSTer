@@ -1,0 +1,15 @@
+#!/bin/sh
+# zm <accion>  ->  mismo resultado que el boton y que la orden MQTT. Ej.: docker exec zmister zm all
+# Acciones: all | dry-run | update | fetch | organize | check | verify-all | disks | zip NOMBRE.zip | system-ok | cancel
+set -e
+A="${1:-all}"
+case "$A" in
+  all)        exec python "$ZM_ENGINE" --root "$JD_ROOT" --yes all ;;
+  dry-run)    exec python "$ZM_ENGINE" --root "$JD_ROOT" --yes all --dry-run ;;
+  verify-all) exec python "$ZM_ENGINE" --root "$JD_ROOT" --yes check --no-cache ;;
+  zip)        exec python "$ZM_ENGINE" --root "$JD_ROOT" --yes manualzip --zip "$2" ;;
+  system-ok)  exec python "$ZM_ENGINE" --root "$JD_ROOT" --yes sistema-ok ;;
+  version)    exec python "$ZM_ENGINE" --version ;;
+  cancel)     curl -s -X POST http://127.0.0.1:8787/api/cancel ;;
+  *)          exec python "$ZM_ENGINE" --root "$JD_ROOT" --yes "$@" ;;
+esac

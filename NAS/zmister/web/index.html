@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>zMiSter 2.0</title>
+<link rel="icon" href="assets/logo-v2.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0B0F14;--side:#0E131B;--panel:#121821;--panel2:#18202B;--line:#243040;--line2:#33425A;--tx:#E8EDF5;--tx2:#B4C0D2;--mute:#93A1B5;--acc:#46E3C4;--accink:#04231D;--ok:#5BE58F;--warn:#F5B84B;--bad:#FF8A8A;--info:#8AB4FF}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 Inter,system-ui,sans-serif}
+.app{display:flex;flex-wrap:wrap;min-height:100vh}
+aside{flex:0 0 240px;background:var(--side);border-right:1px solid var(--line);padding:20px 14px;display:flex;flex-direction:column;gap:6px}
+.brand{display:flex;align-items:center;gap:12px;padding:4px 8px 18px}.brand img{width:40px;height:40px}
+.brand b{font:700 20px 'Space Grotesk',sans-serif;display:block;line-height:1.1}.brand small{color:var(--mute);font-size:12px}
+nav a{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:10px;color:var(--tx2);text-decoration:none;font-weight:500}
+nav a:hover{background:var(--panel)}nav a.on{background:var(--panel2);color:var(--acc)}
+.foot{margin-top:auto;padding:12px 8px;font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:4px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--mute)}
+main{flex:999 1 560px;min-width:0;padding:32px 40px;display:flex;flex-direction:column;gap:20px;position:relative}
+h1{margin:0;font:700 32px 'Space Grotesk',sans-serif;letter-spacing:-.5px}h2{margin:0;font:700 18px 'Space Grotesk',sans-serif}
+.sub{color:var(--mute)}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}
+.hero{position:relative;overflow:hidden;background:linear-gradient(160deg,#0F2A27,var(--panel));border-color:#1E5048;display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
+.hero .wm{position:absolute;right:-20px;top:-30px;width:200px;opacity:.12;pointer-events:none}
+.btn{min-height:44px;padding:0 20px;border-radius:12px;border:0;background:var(--acc);color:var(--accink);font:700 14px Inter,sans-serif;cursor:pointer}
+.btn.big{min-height:56px;font-size:17px;padding:0 32px}.btn.sec{background:transparent;border:1px solid var(--line2);color:var(--tx);font-weight:600}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.chip{font-size:12px;font-weight:600;border-radius:999px;padding:4px 10px;display:inline-block}
+.ok{color:var(--ok);background:#10261A}.warn{color:var(--warn);background:#33260B}.bad{color:var(--bad);background:#331517}.info{color:var(--info);background:#14233D}
+pre,.mono{font-family:'JetBrains Mono',monospace;font-size:13px}pre{margin:0;background:#0E131B;border:1px solid var(--line);border-radius:12px;padding:16px;overflow:auto;max-height:560px;color:#C3CCDA;white-space:pre-wrap}
+table{width:100%;border-collapse:separate;border-spacing:0}th{text-align:left;color:var(--mute);font-size:13px;padding:12px 14px;border-bottom:1px solid var(--line)}td{padding:12px 14px;border-bottom:1px solid var(--line)}tr:last-child td{border-bottom:0}
+textarea,input[type=text]{width:100%;background:#0E131B;border:1px solid var(--line2);border-radius:10px;color:var(--tx);padding:10px 12px;font:13px/1.6 'JetBrains Mono',monospace}input[type=text]{min-height:44px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+label.chk{display:flex;gap:10px;align-items:center;min-height:44px}input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
+.cur{border-color:var(--acc)}ul.n{margin:6px 0 0;padding-left:20px;color:var(--tx2)}
+@media(max-width:820px){aside{flex-basis:100%;flex-direction:row;overflow-x:auto;padding:10px}.brand{padding:0 8px 0 0}.foot{display:none}nav{display:flex}main{padding:20px 16px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand"><img id="logo" src="assets/logo-v2.svg" alt="Logo zMiSter"><div><b>zMiSter</b><small id="ver2">2.0</small></div></div>
+    <nav>
+      <a href="#inicio" data-p="inicio">Inicio</a><a href="#envivo" data-p="envivo">En vivo</a><a href="#fuentes" data-p="fuentes">Fuentes</a>
+      <a href="#zip" data-p="zip">Bajar un ZIP</a><a href="#historial" data-p="historial">Historial</a><a href="#acerca" data-p="acerca">Acerca de</a>
+    </nav>
+    <div class="foot"><span><span class="dot" id="d-run"></span><span id="t-run">...</span></span><span><span class="dot" id="d-mqtt"></span><span id="t-mqtt">MQTT</span></span><span class="mono" id="t-ver">v...</span></div>
+  </aside>
+  <main id="view"></main>
+</div>
+<script>
+const $=s=>document.querySelector(s), api=(p,o)=>fetch('/api/'+p,o).then(r=>r.ok?r.json():r.json().then(e=>Promise.reject(e.detail||r.status)));
+let V=null, S=null, es=null;
+const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const fmt=s=>s<90?Math.round(s)+' s':Math.round(s/60)+' min';
+const when=t=>new Date(t*1000).toLocaleString('es-MX');
+async function refresh(){try{S=await api('status');$('#d-run').style.background=S.busy?'var(--warn)':'var(--ok)';$('#t-run').textContent=S.busy?'Ejecutando: '+S.job.action:'En espera';
+ $('#d-mqtt').style.background=S.mqtt?'var(--ok)':'var(--mute)';$('#t-mqtt').textContent=S.mqtt?'MQTT activo':'MQTT apagado'}catch(e){}}
+async function init(){V=await api('version');$('#logo').src=V.logo;document.querySelector('link[rel=icon]').href=V.logo;$('#ver2').textContent=V.major+'.0';$('#t-ver').textContent='v'+V.version+' · motor '+V.engine;document.title=V.title;await refresh();route();let lb=null;setInterval(async()=>{await refresh();if(S&&lb!==null&&lb!==S.busy&&(location.hash==='#inicio'||!location.hash))route();lb=S?S.busy:null},4000)}
+const pages={
+inicio(soft){const last=S&&S.last;const sys=S&&S.system;return `
+<header><h1>Inicio</h1><span class="sub">Un botón hace todo el proceso: actualizar, revisar, descargar, convertir y organizar.</span></header>
+<section class="card hero"><img class="wm" src="${V.logo}" alt=""><div><h2>Ejecutar todo</h2><p class="sub" style="margin:4px 0 0">Mismo resultado que <span class="mono">docker exec zmister zm all</span> y que la orden MQTT.</p>
+<label class="chk"><input type="checkbox" id="dry"> Solo simulacro (no cambia archivos)</label></div>
+<button class="btn big" id="go" ${S&&S.busy?'disabled':''}>${S&&S.busy?'Ejecutando…':'Ejecutar todo'}</button></section>
+<section class="card"><h2>Última ejecución</h2>${last?`<p style="margin:8px 0 0">${when(last.started)} · ${esc(last.action)} (${esc(last.source)}) · ${fmt(last.duration)} <span class="chip ${last.rc===0?'ok':'bad'}">${last.rc===0?'OK':'ERROR '+last.rc}</span></p>`:'<p class="sub">Aún no hay ejecuciones.</p>'}
+${S&&S.cron?`<p class="sub">Programada: <span class="mono">${esc(S.cron)}</span></p>`:''}</section>
+<section class="card" id="sysbox"></section>`},
+envivo(){return `<header><h1>En vivo</h1><span class="sub">Salida del motor en tiempo real.</span></header><div class="row"><button class="btn sec" id="cancel">Cancelar</button><button class="btn sec" id="copy">Copiar log</button></div><pre id="log">Esperando…</pre>`},
+fuentes(){return `<header><h1>Fuentes</h1><span class="sub">Edita jd_update.list (se guarda copia .bak). Gana la primera fuente que traiga una ruta.</span></header><textarea id="src" rows="26"></textarea><div class="row"><button class="btn" id="save">Guardar</button><span id="msg" class="sub"></span></div>`},
+zip(){return `<header><h1>Bajar un ZIP</h1><span class="sub">Nombre exacto; se descarga a ManualRomDownloded/. Si no existe te avisa.</span></header><div class="card"><div class="row"><input type="text" id="zn" placeholder="finalapr.zip" style="max-width:420px"><button class="btn" id="zgo">Buscar y bajar</button></div></div>`},
+historial(){return `<header><h1>Historial</h1><span class="sub">Cada ejecución guarda su log.</span></header><div class="card" style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th>Acción</th><th>Origen</th><th>Duración</th><th>Resultado</th><th></th></tr></thead><tbody id="hb"></tbody></table></div><pre id="hlog" style="display:none"></pre>`},
+acerca(){return `<header><h1>Acerca de</h1><span class="sub">Qué versión corre y qué incluye cada actualización.</span></header>
+<section class="card cur"><div class="row"><img src="${V.logo}" width="56" height="56" alt=""><div><h2>${esc(V.title)} · versión en ejecución ${esc(V.version)}</h2><div class="sub mono">motor jd_update ${esc(V.engine)} · build ${esc(V.build)} · logo de la serie ${V.major}.x</div></div></div>
+<p class="sub" style="margin:12px 0 0">El logo solo cambia en una versión mayor (3.0). Las revisiones 2.1, 2.1.1… no lo cambian.</p></section>
+${V.changelog.map(c=>`<section class="card ${c.version===V.version?'cur':''}"><div class="row"><h2>${esc(c.version)}</h2><span class="sub">${esc(c.date)}</span>${c.version===V.version?'<span class="chip ok">en ejecución</span>':''}</div><ul class="n">${c.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul></section>`).join('')}`}
+};
+async function route(soft){const p=(location.hash||'#inicio').slice(1);if(!pages[p])return;document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.p===p));
+ if(soft&&p==='inicio'&&document.activeElement&&document.activeElement.id==='dry')return;
+ if(es){es.close();es=null}$('#view').innerHTML=pages[p]();hooks[p]&&hooks[p]()}
+const hooks={
+async inicio(){$('#go').onclick=async()=>{try{await api('run/'+($('#dry').checked?'dry-run':'all'),{method:'POST'});location.hash='#envivo'}catch(e){alert('No se pudo iniciar: '+e)}};
+ try{const s=await api('system');const k=Object.keys(s||{});$('#sysbox').innerHTML=k.length?`<h2>Linux / MiSTer / menu</h2><p class="sub">Estado de los archivos del sistema de la SD.</p><div class="row"><span class="chip info">revisa el log de la corrida</span><button class="btn sec" id="sok">Marcar como hecho</button></div>`:'<h2>Avisos</h2><p class="sub">Sin avisos pendientes.</p>';const b=$('#sok');if(b)b.onclick=()=>api('run/system-ok',{method:'POST'}).then(()=>alert('Marcado'))}catch(e){}},
+envivo(){const log=$('#log');log.textContent='';es=new EventSource('/api/logs/current/stream');es.onmessage=e=>{log.textContent+=JSON.parse(e.data)+'\n';log.scrollTop=log.scrollHeight};es.addEventListener('end',e=>{log.textContent+=e.data==='-'?'(no hay ejecución activa; mira el Historial)':'\n— fin (código '+e.data+') —';es.close()});
+ $('#cancel').onclick=()=>api('cancel',{method:'POST'});$('#copy').onclick=()=>navigator.clipboard.writeText(log.textContent)},
+async fuentes(){$('#src').value=await fetch('/api/sources').then(r=>r.text());$('#save').onclick=async()=>{const r=await fetch('/api/sources',{method:'PUT',headers:{'Content-Type':'text/plain'},body:$('#src').value});$('#msg').textContent=r.ok?'Guardado':'No se pudo guardar (¿hay una corrida activa?)'}},
+zip(){$('#zgo').onclick=async()=>{try{await api('run/zip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({zip:$('#zn').value.trim()})});location.hash='#envivo'}catch(e){alert('No se pudo iniciar: '+e)}}},
+async historial(){const h=await api('history');$('#hb').innerHTML=h.map(x=>`<tr><td>${when(x.started)}</td><td>${esc(x.action)}</td><td>${esc(x.source)}</td><td>${fmt(x.duration)}</td><td><span class="chip ${x.rc===0?'ok':'bad'}">${x.rc===0?'OK':'ERROR '+x.rc}</span></td><td><button class="btn sec" data-id="${x.id}">Ver log</button></td></tr>`).join('')||'<tr><td colspan=6 class="sub">Sin ejecuciones.</td></tr>';
+ document.querySelectorAll('[data-id]').forEach(b=>b.onclick=async()=>{const p=$('#hlog');p.style.display='block';p.textContent=await fetch('/api/history/'+b.dataset.id+'/log').then(r=>r.text())})}
+};
+addEventListener('hashchange',()=>route());init();
+</script>
+</body>
+</html>

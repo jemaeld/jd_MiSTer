@@ -1,6 +1,6 @@
 # Estándar de diseño y proceso — proyectos de Jemael
 
-Versión 0.1 (30 dic 2026). Documento vivo: se está definiendo el estándar. Origen: JD MiSTer Manager.
+Versión 0.2 (30 dic 2026). Documento vivo: se está definiendo el estándar. Origen: zMiSter 2.0.
 Diseño de referencia: https://claude.ai/artifact/3yNtfNTDzaAo5zhtwfc43a
 
 > **Los colores son libres.** Los valores de abajo son los de la referencia, no una obligación. Cada proyecto puede usar su propia paleta. Lo que se estandariza es la estructura, la tipografía, el espaciado, los componentes y el comportamiento.
@@ -73,7 +73,7 @@ Regla que sí se conserva aunque cambien los colores: tema oscuro por defecto, u
 - Guiado al usuario en terminal: **un paso a la vez**, esperar resultado.
 
 ## 4. MQTT (estándar)
-### 4.1 Tópicos (prefijo = nombre del proyecto, p. ej. `jd_mister`)
+### 4.1 Tópicos (prefijo = nombre del proyecto, p. ej. `zmister`)
 | Tópico | Dirección | Contenido | Retenido |
 |---|---|---|---|
 | `<p>/disponible` | sale | `online` / `offline` (LWT) | sí |
@@ -120,3 +120,11 @@ Acciones en lista blanca: `all`, `dry-run`, `cancel`. Respuesta en `ack`: `{"id"
 - Tema claro opcional.
 - Convención de nombres de tópicos para varios proyectos en un mismo broker.
 - Plantilla base de repositorio.
+
+## 7. Versiones y logo (estándar)
+- Numeración X.Y.Z. El logo cambia **solo** en una versión mayor (de 2.x a 3.0); revisiones 2.1, 2.1.1… no lo cambian.
+- Archivo del logo: `web/assets/logo-v<MAYOR>.svg`, referenciado desde un único lugar (`/api/version`). Una prueba automática falla si falta el logo de la versión mayor.
+- El logo va integrado: marca de la barra lateral, favicon, marca de agua en la tarjeta principal y encabezado de "Acerca de".
+- Cada app muestra qué versión corre y qué updates lleva: pantalla "Acerca de" (lista de CHANGELOG con la versión en ejecución resaltada), pie de la barra lateral y `GET /api/version`.
+- Cada app lleva `VERSION` y `CHANGELOG.md` (`## X.Y.Z (fecha)` + viñetas). Detalle en `docs/VERSIONES_Y_LOGO.md` de zMiSter.
+- Prefijo MQTT = nombre en minúsculas del proyecto (zMiSter → `zmister`).

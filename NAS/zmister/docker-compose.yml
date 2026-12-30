@@ -1,0 +1,27 @@
+# zMiSter 2.0 - Synology DS218 (Container Manager). Rutas de ejemplo: ajusta las de la izquierda.
+services:
+  zmister:
+    image: ghcr.io/jemaeld/zmister:latest
+    container_name: zmister
+    restart: unless-stopped
+    ports: ["8787:8787"]
+    volumes:
+      - /volumeUSB1/usbshare/MiSTer_NEO:/data
+      - /volume1/docker/zmister/config:/config
+      - /volume1/docker/zmister/torrents:/torrents
+    env_file:
+      - /volume1/docker/zmister/config/secrets.env   # MQTT_HOST, MQTT_USER, MQTT_PASS (chmod 600). No va al repo.
+    environment:
+      - TZ=America/Monterrey
+      - ZM_CRON=30 4 * * *          # vacio = sin ejecucion programada
+      - MQTT_TOPIC=zmister
+# Para CasaOS (futuro, ver docs/MIGRACION_NAS_A_CASAOS.md): mismo servicio, cambian solo las rutas de los volumenes.
+x-casaos:
+  title:
+    es_es: zMiSter 2.0
+  tagline:
+    es_es: Actualiza y organiza tu MiSTer desde el NAS
+  category: Utilities
+  port_map: "8787"
+  index: /
+  icon: https://raw.githubusercontent.com/jemaeld/jd_MiSTer/main/NAS/zmister/web/assets/logo-v2.svg

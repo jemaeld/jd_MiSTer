@@ -71,7 +71,8 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 BASE_DIR = Path(__file__).resolve().parent
-STATE_DIR = BASE_DIR   # listas, caches, jd_roms.db y logs viven junto al script
+# Estado (listas, caches, logs, backup, secretos): junto al script, o en JD_CONFIG si esta definida (contenedor zMiSTer: /config).
+STATE_DIR = Path(os.environ["JD_CONFIG"]).resolve() if os.environ.get("JD_CONFIG") else BASE_DIR
 UA = "jd-update/2.0"
 IS_WIN = platform.system() == "Windows"
 WIN_BAD = '<>:"|?*'
@@ -84,6 +85,7 @@ CHECK_SCAN = ["_Arcade", "_Ongo", ORGANIZER]        # donde las busca la revisio
 DEFAULT_ROM_DIRS = ["games/mame", "games/hbmame"]
 DEFAULT_CORES_DIR = "_Arcade/cores"
 # Version del script: se muestra en el menu, en los logs y con --version. Subela en cada cambio.
+#   1.7.0 (2026-12-30)  variable de entorno JD_CONFIG: carpeta de estado separada del script (para el contenedor zMiSTer 2.0); sin otros cambios.
 #   1.6.0 (2026-11-28)  fuentes GitHub sin DB (seccion con github = usuario/repo y get = origen -> destino), p.ej. NGage, VSmile, Pippin.
 #   1.5.0 (2026-11-28)  menu reorganizado y simple + ayuda (h); nueva opcion: bajar UN zip por nombre exacto a ManualRomDownloded/.
 #   1.4.1 (2026-11-28)  sin carpeta sd/: avisa cuando hay Linux / MiSTer / menu.rbf nuevos (lo que solo update_all en la MiSTer puede poner); accion sistema-ok.
@@ -95,8 +97,8 @@ DEFAULT_CORES_DIR = "_Arcade/cores"
 #   1.1.0 (2026-11-24)  fetch: cuenta regresiva de 60 s y descarga sola (sin terminal: sin preguntar); _PAST DEBUT y _PAST UPDATED guardan los ultimos 10 updates (antes 3).
 #   1.0.0 (2026-11-20)  primera version numerada: descarga selectiva por Deluge+FTP, conversion CHD con chdman,
 #                       sin fuente local, comprobacion de discos dentro de revisar/todo, FTP 'base'/prefijos.
-VERSION = "1.6.0"
-VERSION_DATE = "2026-11-28"
+VERSION = "1.7.0"
+VERSION_DATE = "2026-12-30"
 
 # Fuente local de ROMs (opcional). Vacia = sin fuente local: los zips y discos se obtienen SOLO de los torrents.
 # Para volver a usar una fuente local: ponla aqui o pasa --source RUTA.
@@ -192,7 +194,7 @@ def parse_inis(ini_files):
 
 
 def find_default_ini(root):
-    for base in (root, BASE_DIR, Path.cwd()):
+    for base in (STATE_DIR, root, BASE_DIR, Path.cwd()):
         p = base / "jd_update.list"
         if p.is_file():
             return p
