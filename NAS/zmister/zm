@@ -1,15 +1,77 @@
-#!/bin/sh
-# zm <accion>  ->  mismo resultado que el boton y que la orden MQTT. Ej.: docker exec zmister zm all
-# Acciones: all | dry-run | update | fetch | organize | check | verify-all | disks | zip NOMBRE.zip | system-ok | cancel
-set -e
-A="${1:-all}"
-case "$A" in
-  all)        exec python "$ZM_ENGINE" --root "$JD_ROOT" --yes all ;;
-  dry-run)    exec python "$ZM_ENGINE" --root "$JD_ROOT" --yes all --dry-run ;;
-  verify-all) exec python "$ZM_ENGINE" --root "$JD_ROOT" --yes check --no-cache ;;
-  zip)        exec python "$ZM_ENGINE" --root "$JD_ROOT" --yes manualzip --zip "$2" ;;
-  system-ok)  exec python "$ZM_ENGINE" --root "$JD_ROOT" --yes sistema-ok ;;
-  version)    exec python "$ZM_ENGINE" --version ;;
-  cancel)     curl -s -X POST http://127.0.0.1:8787/api/cancel ;;
-  *)          exec python "$ZM_ENGINE" --root "$JD_ROOT" --yes "$@" ;;
-esac
+#!/usr/bin/env python3
+"""zm <accion>  ->  misma corrida que el boton, POST /api/run/<accion> y la orden MQTT. Ej.: docker exec zmister zm all
+
+Las acciones que cambian cosas pasan por la API (candado unico, historial y log de la corrida) y muestran el log en vivo.
+Acciones: all | dry-run | update | fetch | organize | check | verify-all | disks | zip NOMBRE.zip | system-ok | cancel | version
+Cualquier otra cosa se pasa tal cual al motor (consultas como: zm torrents --find tekken).
+"""
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+API = os.environ.get("ZM_API", "http://127.0.0.1:8787")
+RUN = {"all", "dry-run", "update", "fetch", "organize", "check", "verify-all", "disks", "zip", "system-ok"}
+
+
+def call(method, path, body=None):
+    data = json.dumps(body or {}).encode() if method == "POST" else None
+    req = urllib.request.Request(API + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    return urllib.request.urlopen(req, timeout=15)
+
+
+def run(action, zip_name=None):
+    try:
+        jid = json.load(call("POST", f"/api/run/{action}", {"source": "cli", **({"zip": zip_name} if zip_name else {})}))["id"]
+    except urllib.error.HTTPError as e:
+        print(f"zm: {'ocupado: ya hay una corrida activa' if e.code == 409 else e.read().decode(errors='replace')}",
+              file=sys.stderr)
+        return 3 if e.code == 409 else 2
+    except OSError as e:
+        print(f"zm: la API no responde en {API} ({e}). No se corre el motor por fuera del candado.", file=sys.stderr)
+        return 2
+    print(f"[zm] corrida {jid} ({action})", flush=True)
+    rc = None
+    with urllib.request.urlopen(API + "/api/logs/current/stream?since=0", timeout=None) as r:
+        event = None
+        for raw in r:
+            line = raw.decode(errors="replace").rstrip("\n")
+            if line.startswith("event: "):
+                event = line[7:]
+            elif line.startswith("data: "):
+                payload = line[6:]
+                if event == "end":
+                    rc = payload
+                    break
+                print(json.loads(payload), flush=True)
+            elif not line:
+                event = None
+    try:
+        return int(rc)
+    except (TypeError, ValueError):
+        return 1
+
+
+def main(argv):
+    a = argv[0] if argv else "all"
+    if a in RUN:
+        if a == "zip" and len(argv) < 2:
+            print("uso: zm zip NOMBRE.zip", file=sys.stderr)
+            return 2
+        return run(a, argv[1] if a == "zip" else None)
+    if a == "cancel":
+        try:
+            print(call("POST", "/api/cancel").read().decode())
+            return 0
+        except OSError as e:
+            print(f"zm: la API no responde ({e})", file=sys.stderr)
+            return 2
+    engine = os.environ.get("ZM_ENGINE", "/app/engine/jd_update.py")
+    if a == "version":
+        os.execvp(sys.executable, [sys.executable, engine, "--version"])
+    os.execvp(sys.executable, [sys.executable, engine, "--root", os.environ.get("JD_ROOT", "/data"), "--yes", *argv])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

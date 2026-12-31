@@ -98,7 +98,8 @@ def run(action: str, body: dict = Body(default={})):
     if action not in rn.ACTIONS:
         raise HTTPException(404, "accion desconocida")
     try:
-        return {"id": runner.start(action, "web", body.get("zip"))}
+        src = "cli" if body.get("source") == "cli" else "web"     # zm marca sus corridas como cli
+        return {"id": runner.start(action, src, body.get("zip"))}
     except rn.Busy:
         raise HTTPException(409, "ocupado")
     except ValueError as e:

@@ -6,6 +6,7 @@ Actualiza, revisa, descarga y organiza tu MiSTer desde el NAS, con interfaz web,
 - Todo el proceso: botón **Ejecutar todo** · `docker exec zmister zm all` · `POST /api/run/all` · publicar en `zmister/cmd`
 - Simulacro: `zm dry-run` · Versión: `zm version`
 - Instalación guiada con Claude Code: abre esta carpeta y pide "sigue CLAUDE.md". Ver `CLAUDE.md`.
+- Instalación real en el DS218 (rutas, migración del estado): `docs/INSTALACION_NAS.md`
 - Documentos: `docs/ESTANDAR_DISENO_Y_PROCESO.md`, `docs/VERSIONES_Y_LOGO.md`, `docs/MIGRACION_NAS_A_CASAOS.md`
 - Pruebas: `python3 -m unittest discover -s tests`
 

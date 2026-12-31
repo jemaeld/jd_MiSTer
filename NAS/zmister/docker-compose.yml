@@ -7,8 +7,8 @@ services:
     ports: ["8787:8787"]
     volumes:
       - /volumeUSB1/usbshare/MiSTer_NEO:/data
-      - /volume1/docker/zmister/config:/config
-      - /volume1/docker/zmister/torrents:/torrents
+      - /volumeUSB1/usbshare/_ROMS:/_ROMS                # games/* son symlinks ../../_ROMS/...: asi resuelven igual que en el NAS
+      - /volume1/docker/zmister/config:/config      # estado del motor (cache, listas, jd_deluge.ini, torrents/, logs/)
     env_file:
       - /volume1/docker/zmister/config/secrets.env   # MQTT_HOST, MQTT_USER, MQTT_PASS (chmod 600). No va al repo.
     environment:
