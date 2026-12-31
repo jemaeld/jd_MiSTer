@@ -3,6 +3,12 @@
 Formato: `## X.Y.Z (fecha)`. MAYOR cambia el logo y el rediseño; MENOR agrega funciones; PARCHE corrige.
 El logo NO cambia dentro de una misma versión mayor (2.x); solo cambia en 3.0.
 
+## 2.2.0 (2026-12-31)
+- Biblioteca: los discos **POSIBLE** (el set de MAME trae CHD pero la MRA no lo menciona) se eligen uno por uno con **Bajar** o **Ignorar** (y **Quitar** para deshacer). Bajar los anota en `/config/jd_disks_want.list`; Ignorar, en `jd_disks_ignore.list` (se conserva lo que ya tenía).
+- Botón **Bajar marcados ahora** (acción `fetch-disks`: discos pendientes por Deluge/FTP). También se bajan en la siguiente corrida completa.
+- Los POSIBLE elegidos quedan en `ManualRomDownloded/CHD/<juego>/` para colocarlos donde los pida el core; la Biblioteca muestra cuáles ya están "En espera".
+- Motor 1.9.0: lee `jd_disks_want.list`; sin esa lista los POSIBLE siguen sin bajarse, igual que antes.
+
 ## 2.1.2 (2026-12-31)
 - Botón Actualizar: justo después de actualizar ya no aparece "el ayudante no está corriendo" (mientras descargaba no dejaba latido).
 - Ayudante `zmister-updater`: el latido sigue durante la descarga, el log queda corto (`pull --quiet`) y se recarga solo cuando llega un script nuevo (aplica desde el siguiente reinicio del ayudante).

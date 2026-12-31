@@ -28,6 +28,7 @@ ACTIONS = {
     "check": ["check"],
     "verify-all": ["check", "--no-cache"],
     "disks": ["disks"],
+    "fetch-disks": ["fetch", "--fetch-only", "disks"],   # discos pendientes, incluidos los POSIBLE elegidos
     "zip": ["manualzip"],          # requiere nombre
     "system-ok": ["sistema-ok"],
 }

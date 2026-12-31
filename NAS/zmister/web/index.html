@@ -55,7 +55,7 @@ td.dsk{min-width:220px;max-width:340px}td.dsk span{display:block;font-size:12px;
 </div>
 <script>
 const $=s=>document.querySelector(s), api=(p,o)=>fetch('/api/'+p,o).then(r=>r.ok?r.json():r.json().then(e=>Promise.reject(e.detail||r.status)));
-let V=null, S=null, es=null;
+let V=null, S=null, es=null, LF=null;
 const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const fmt=s=>s<90?Math.round(s)+' s':Math.round(s/60)+' min';
 const when=t=>new Date(t*1000).toLocaleString('es-MX');
@@ -85,8 +85,10 @@ zip(){return `<header><h1>Bajar un ZIP</h1><span class="sub">Nombre exacto; se d
 historial(){return `<header><h1>Historial</h1><span class="sub">Cada ejecución guarda su log.</span></header><div class="card" style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th>Acción</th><th>Origen</th><th>Duración</th><th>Resultado</th><th></th></tr></thead><tbody id="hb"></tbody></table></div><pre id="hlog" style="display:none"></pre>`},
 biblioteca(){return `<header><h1>Biblioteca</h1><span class="sub">Discos de los juegos (CHD / HDD / IMG) según la última revisión del motor.</span></header>
 <section class="grid" id="lsum"></section>
+<section class="card" id="posbox" style="display:none"><h2>Discos POSIBLE</h2><p class="sub" style="margin:4px 0 12px">El set de MAME trae un CHD que la MRA no menciona: no se baja solo. Elige <b>Bajar</b> en los que quieras (quedan en <span class="mono" id="hold"></span>/&lt;juego&gt;/ para que los coloques donde los pida el core) o <b>Ignorar</b> para no verlos más.</p>
+<div class="row"><button class="btn" id="fetchd" disabled>Bajar marcados ahora</button><span class="sub" id="fmsg"></span></div></section>
 <div class="card"><div class="row"><input type="text" id="lq" placeholder="Buscar juego, core o archivo" style="max-width:360px"><select id="lst"><option value="">Todos los estados</option></select><select id="lk"><option value="">Todos los tipos</option><option>FIJO</option><option>OSD</option><option>POSIBLE</option></select><span class="sub" id="lcount"></span></div></div>
-<div class="card" style="overflow-x:auto"><table><thead><tr><th>Disco</th><th>Tipo</th><th>Estado</th><th>Core</th><th>Tamaño</th><th>Destino / fuente</th></tr></thead><tbody id="lb"><tr><td colspan=6 class="sub">Cargando…</td></tr></tbody></table></div>`},
+<div class="card" style="overflow-x:auto"><table><thead><tr><th>Disco</th><th>Tipo</th><th>Estado</th><th>Core</th><th>Tamaño</th><th>Destino / fuente</th><th></th></tr></thead><tbody id="lb"><tr><td colspan=7 class="sub">Cargando…</td></tr></tbody></table></div>`},
 ajustes(){return `<header><h1>Ajustes</h1><span class="sub">Sin contraseñas aquí: MQTT va en /config/secrets.env y Deluge/FTP en /config/jd_deluge.ini (permisos 600).</span></header>
 <section class="card"><h2>Ejecución programada</h2><p class="sub" style="margin:4px 0 12px">Formato cron de 5 campos (minuto hora día mes día-semana). Vacío = sin programación. Se aplica al guardar, sin reiniciar.</p>
 <div class="row"><input type="text" id="cron" placeholder="30 4 * * *" style="max-width:220px"><button class="btn" id="csave">Guardar</button><span class="sub" id="cmsg"></span></div><p class="sub" id="cnext" style="margin:10px 0 0"></p></section>
@@ -130,13 +132,21 @@ async acerca(){const draw=u=>{const last=u.ultimo,err=last&&last.estado==='error
      if(Date.now()-t0>5*60*1000){clearInterval(iv);$('#upmsg').textContent='Tarda más de lo normal: revisa esta pantalla otra vez en unos minutos.'}},3000)}catch(e){$('#upmsg').textContent='No se pudo: '+e}}};
  try{draw(await api('update'))}catch(e){$('#updbox').innerHTML='<h2>Actualizaciones</h2><p class="sub">No se pudo consultar.</p>'}},
 async biblioteca(){const L=await api('library');const r=L.resumen;
+ const pos=L.items.filter(i=>i.tipo==='POSIBLE');if(pos.length){$('#posbox').style.display='';$('#hold').textContent=L.espera;const fb=$('#fetchd');fb.textContent=`Bajar marcados ahora (${L.marcados})`;fb.disabled=!L.marcados||(S&&S.busy);
+  fb.onclick=async()=>{if(!confirm(`Bajar ${L.marcados} disco(s) marcado(s) desde los torrents (Deluge/FTP)?`))return;try{await api('run/fetch-disks',{method:'POST'});location.hash='#envivo'}catch(e){$('#fmsg').textContent='No se pudo: '+e}}}
+ const act=i=>{if(i.tipo!=='POSIBLE')return '';const held=i.en_espera.length?`<span class="chip ok" title="${esc(i.en_espera.join('\n'))}">En espera: ${i.en_espera.length}</span> `:'';
+  if(i.marca==='bajar')return held+`<span class="chip info">Para bajar</span> <button class="btn sec" data-m="" data-n="${esc(i.nombre)}">Quitar</button>`;
+  if(i.marca==='ignorar')return `<span class="chip warn">Ignorado</span> <button class="btn sec" data-m="" data-n="${esc(i.nombre)}">Quitar</button>`;
+  return held+`<button class="btn sec" data-m="bajar" data-n="${esc(i.nombre)}">Bajar</button> <button class="btn sec" data-m="ignorar" data-n="${esc(i.nombre)}">Ignorar</button>`};
  $('#lsum').innerHTML=r?`<div class="card kpi"><b>${num(r.listos)}/${num(r.total)}</b><span>discos listos</span>${L.actualizado?'<br><small>revisión: '+when(L.actualizado)+'</small>':''}</div>`+Object.entries(r.por_estado).map(([k,v])=>`<div class="card kpi"><b>${num(v)}</b><span class="chip ${DSTATE[k]||'info'}">${esc(k)}</span></div>`).join(''):'<div class="card sub">Aún no hay revisión de discos: corre "Ejecutar todo" o un simulacro.</div>';
  const sel=$('#lst');Object.keys(r?r.por_estado:{}).forEach(k=>sel.insertAdjacentHTML('beforeend',`<option>${esc(k)}</option>`));
  const draw=()=>{const q=$('#lq').value.trim().toLowerCase(),st=sel.value,kd=$('#lk').value;
   const rows=L.items.filter(i=>(!st||i.estado===st)&&(!kd||i.tipo===kd)&&(!q||[i.nombre,i.destino,i.grupo,i.chd,...i.cores,...i.mras].join(' ').toLowerCase().includes(q)));
   $('#lcount').textContent=rows.length+' de '+L.items.length;
-  $('#lb').innerHTML=rows.map(i=>{const g=i.mras.map(m=>m.split('/').pop().replace(/\.mra$/i,''));return `<tr><td class="dsk"><b>${esc(i.nombre)}</b><span class="sub" title="${esc(g.join('\n'))}">${esc(g.slice(0,2).join(' · '))}${g.length>2?` (+${g.length-2})`:''}</span></td><td>${esc(i.tipo)}</td><td><span class="chip ${DSTATE[i.estado]||'info'}">${esc(i.estado)}</span></td><td class="mono">${esc(i.cores.join(', '))}</td><td>${sz(i.tam)}</td><td class="mono" style="font-size:12px">${esc(i.destino||i.torrent||'—')}</td></tr>`}).join('')||'<tr><td colspan=6 class="sub">Sin resultados.</td></tr>'};
- $('#lq').oninput=draw;sel.onchange=draw;$('#lk').onchange=draw;draw()},
+  $('#lb').innerHTML=rows.map(i=>{const g=i.mras.map(m=>m.split('/').pop().replace(/\.mra$/i,''));return `<tr><td class="dsk"><b>${esc(i.nombre)}</b><span class="sub" title="${esc(g.join('\n'))}">${esc(g.slice(0,2).join(' · '))}${g.length>2?` (+${g.length-2})`:''}</span></td><td>${esc(i.tipo)}</td><td><span class="chip ${DSTATE[i.estado]||'info'}">${esc(i.estado)}</span></td><td class="mono">${esc(i.cores.join(', '))}</td><td>${sz(i.tam)}</td><td class="mono" style="font-size:12px">${esc(i.destino||i.torrent||'—')}</td><td style="white-space:nowrap">${act(i)}</td></tr>`}).join('')||'<tr><td colspan=7 class="sub">Sin resultados.</td></tr>';
+  document.querySelectorAll('[data-n]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('library/mark',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nombre:b.dataset.n,marca:b.dataset.m||null})});LF={q:$('#lq').value,st:sel.value,kd:$('#lk').value,y:scrollY};route()}catch(e){alert('No se pudo: '+e);b.disabled=false}})};
+ if(LF){$('#lq').value=LF.q;sel.value=LF.st;$('#lk').value=LF.kd}
+ $('#lq').oninput=draw;sel.onchange=draw;$('#lk').onchange=draw;draw();if(LF){scrollTo(0,LF.y);LF=null}},
 async ajustes(){const A=await api('settings');$('#cron').value=A.cron;
  const nx=a=>$('#cnext').textContent=(a.cron?'Próxima: '+(a.next_cron?when(a.next_cron):'—'):'Sin ejecución programada')+' · zona '+a.tz+' · origen: '+a.cron_origen;nx(A);
  $('#csave').onclick=async()=>{try{const a=await api('settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({cron:$('#cron').value})});$('#cmsg').textContent='Guardado';nx(a);refresh()}catch(e){$('#cmsg').textContent=String(e)}};

@@ -85,6 +85,7 @@ CHECK_SCAN = ["_Arcade", "_Ongo", ORGANIZER]        # donde las busca la revisio
 DEFAULT_ROM_DIRS = ["games/mame", "games/hbmame"]
 DEFAULT_CORES_DIR = "_Arcade/cores"
 # Version del script: se muestra en el menu, en los logs y con --version. Subela en cada cambio.
+#   1.9.0 (2026-12-31)  jd_disks_want.list: discos POSIBLE elegidos a mano se bajan a ManualRomDownloded/CHD/<set>/ (los demas POSIBLE siguen sin bajarse).
 #   1.8.0 (2026-12-31)  --json-events: lineas "@@ZM {json}" con etapas y resumenes para zMiSter 2.1 (progreso y numeros de Inicio); sin otros cambios.
 #   1.7.0 (2026-12-30)  variable de entorno JD_CONFIG: carpeta de estado separada del script (para el contenedor zMiSTer 2.0); sin otros cambios.
 #   1.6.0 (2026-11-28)  fuentes GitHub sin DB (seccion con github = usuario/repo y get = origen -> destino), p.ej. NGage, VSmile, Pippin.
@@ -98,7 +99,7 @@ DEFAULT_CORES_DIR = "_Arcade/cores"
 #   1.1.0 (2026-11-24)  fetch: cuenta regresiva de 60 s y descarga sola (sin terminal: sin preguntar); _PAST DEBUT y _PAST UPDATED guardan los ultimos 10 updates (antes 3).
 #   1.0.0 (2026-11-20)  primera version numerada: descarga selectiva por Deluge+FTP, conversion CHD con chdman,
 #                       sin fuente local, comprobacion de discos dentro de revisar/todo, FTP 'base'/prefijos.
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 VERSION_DATE = "2026-12-31"
 
 # Fuente local de ROMs (opcional). Vacia = sin fuente local: los zips y discos se obtienen SOLO de los torrents.
@@ -2677,6 +2678,7 @@ DISKS_JSON = "JD_Discos.json"
 MAGNETS_FILE = "magnets.list"
 DELUGE_CONF = "jd_deluge.ini"
 DISKS_IGNORE = "jd_disks_ignore.list"
+DISKS_WANT = "jd_disks_want.list"      # POSIBLE que SI quieres bajar (mismo formato que el de ignorar)
 
 
 def bdecode(data):
@@ -3171,6 +3173,19 @@ def load_disk_ignores(args):
             out.append(("core", ln[5:].strip()))
         else:
             out.append(("name", ln))
+    return out
+
+
+def load_disk_wants():
+    """-> [(tipo, patron)] de jd_disks_want.list (si no existe: ninguno). Mismo formato que jd_disks_ignore.list."""
+    f = STATE_DIR / DISKS_WANT
+    if not f.is_file():
+        return []
+    out = []
+    for ln in f.read_text(encoding="utf-8", errors="replace").splitlines():
+        ln = ln.split("#", 1)[0].strip().lower()
+        if ln:
+            out.append(("core", ln[5:].strip()) if ln.startswith("core:") else ("name", ln))
     return out
 
 
@@ -4402,9 +4417,23 @@ def disk_jobs(root, args, tmap):
         return {}, [], []
     items = json.loads(jf.read_text(encoding="utf-8"))
     dl, local, notes = {}, [], []
+    wants = load_disk_wants()
     for it in items:
         st = it.get("status")
         if it["kind"] == "POSIBLE":
+            # Solo los elegidos en jd_disks_want.list. Su destino no se conoce: van a una carpeta de espera.
+            if wants and it.get("torrent") and disk_ignored(it, wants):
+                t = tmap.get(it["torrent"]["file"])
+                base = f"{MANUAL_DIR}/CHD/{it['name']}"
+                for pth in it["torrent"].get("paths") or [it["torrent"]["path"]]:
+                    f = next((x for x in t["files"] if x["path"] == pth), None) if t else None
+                    dest = f"{base}/{pth.rsplit('/', 1)[-1]}"
+                    if not f or ((root / dest).is_file() and (root / dest).stat().st_size == f["size"]):
+                        continue
+                    j = dl.setdefault((t["infohash"], f["index"]), {"t": t, "f": f, "outs": []})
+                    if not any(o["dest"] == dest for o in j["outs"]):
+                        j["outs"].append({"type": "chd", "dest": dest})
+                notes.append(f"{it['name']}: POSIBLE elegido -> {base}/ (colocalo donde lo pida el core)")
             continue
         want_rel = it.get("dest") or it.get("destino")
         if st == "APROX":

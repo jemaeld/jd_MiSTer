@@ -25,3 +25,8 @@ docs/    estándar, versiones y logo, migración
 Variables: `JD_ROOT=/data` · `JD_CONFIG=/config` · `ZM_CRON` (inicial; luego se cambia en Ajustes) · `MQTT_HOST/PORT/USER/PASS/TOPIC` · `TZ`.
 
 MQTT (prefijo `zmister`): `cmd` (órdenes, MQTT 5 retain-as-published) · `ack` · `estado` · `progreso` (con etapa) · `resumen` · `aviso` · `sistema` (retenido) · `disponible` (LWT). Home Assistant: botón "Ejecutar todo" y sensores Estado, Última corrida y "Linux/MiSTer por actualizar".
+
+### Discos POSIBLE (elegir cuáles bajar)
+En **Biblioteca**, filtro *POSIBLE*: cada disco tiene **Bajar** / **Ignorar**. Los marcados se bajan con **Bajar marcados ahora**
+o en la siguiente corrida, y quedan en `ManualRomDownloded/CHD/<juego>/` (su destino no se conoce: colócalos donde los pida el core).
+Las listas son `/config/jd_disks_want.list` y `/config/jd_disks_ignore.list` (se pueden editar a mano; un nombre por línea, `core:NOMBRE`, comodines).

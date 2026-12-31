@@ -80,6 +80,59 @@ class V21(unittest.TestCase):
         self.assertEqual(L["items"][1]["torrent"], "MAME.torrent")
 
 
+class Marcar(unittest.TestCase):
+    def setUp(self):
+        self.c = TestClient(main.app); wait(self.c)
+        (CFG / "JD_Discos.json").write_text(json.dumps([
+            {"kind": "POSIBLE", "name": "wargods", "status": "POSIBLE", "rbfs": ["W"], "mras": [], "size": 5, "chd_name": "a.chd, b.chd"},
+            {"kind": "FIJO", "name": "x.chd", "status": "OK", "rbfs": ["X"], "mras": [], "size": 1}]))
+        (CFG / "jd_disks_ignore.list").write_text("# mis ignorados\ncore:TaitoGNET\n")
+        (CFG / "jd_disks_want.list").unlink(missing_ok=True)
+
+    def marca(self, m):
+        return self.c.post("/api/library/mark", json={"nombre": "wargods", "marca": m})
+
+    def item(self):
+        return next(i for i in self.c.get("/api/library").json()["items"] if i["nombre"] == "wargods")
+
+    def test_bajar_ignorar_quitar(self):
+        self.assertEqual(self.marca("bajar").status_code, 200)
+        self.assertEqual(self.item()["marca"], "bajar"); self.assertIn("wargods", (CFG / "jd_disks_want.list").read_text())
+        self.assertEqual(self.c.get("/api/library").json()["marcados"], 1)
+        self.marca("ignorar")
+        self.assertEqual(self.item()["marca"], "ignorar")
+        self.assertNotIn("wargods", (CFG / "jd_disks_want.list").read_text())          # nunca en las dos listas
+        ign = (CFG / "jd_disks_ignore.list").read_text()
+        self.assertIn("core:TaitoGNET", ign); self.assertIn("# mis ignorados", ign)    # se conserva lo demas
+        self.marca(None)
+        self.assertIsNone(self.item()["marca"])
+        self.assertNotIn("wargods", (CFG / "jd_disks_ignore.list").read_text())
+
+    def test_solo_posibles_y_no_en_corrida(self):
+        self.assertEqual(self.c.post("/api/library/mark", json={"nombre": "x.chd", "marca": "bajar"}).status_code, 404)
+        self.assertEqual(self.c.post("/api/library/mark", json={"nombre": "../etc", "marca": "bajar"}).status_code, 404)
+        self.assertEqual(self.marca("borrar").status_code, 400)
+        main.runner.start("dry-run", "web")
+        try:
+            self.assertEqual(self.marca("bajar").status_code, 409)
+        finally:
+            wait(self.c)
+
+    def test_en_espera(self):
+        self.marca("bajar")
+        d = main.HOLD_DIR / "wargods"; d.mkdir(parents=True, exist_ok=True)
+        (d / "a.chd").write_bytes(b"x")
+        it = self.item()
+        self.assertEqual(it["en_espera"], ["a.chd"])
+        self.assertEqual(self.c.get("/api/library").json()["marcados"], 1)            # falta b.chd
+        (d / "b.chd").write_bytes(b"x")
+        self.assertEqual(self.c.get("/api/library").json()["marcados"], 0)
+
+    def test_accion_bajar_discos(self):
+        self.assertIn("fetch-disks", main.rn.ACTIONS)
+        self.assertEqual(main.rn.ACTIONS["fetch-disks"], ["fetch", "--fetch-only", "disks"])
+
+
 class Sistema(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp())
@@ -142,7 +195,7 @@ class Motor(unittest.TestCase):
         line = out.getvalue().strip()
         self.assertTrue(line.startswith("@@ZM "))
         self.assertEqual(json.loads(line[5:]), {"ev": "update", "descargados": 1})
-        self.assertEqual(eng.VERSION, "1.8.0")
+        self.assertEqual(eng.VERSION, "1.9.0")
 
 
 if __name__ == "__main__":

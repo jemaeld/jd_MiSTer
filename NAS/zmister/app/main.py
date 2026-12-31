@@ -250,17 +250,79 @@ def kpis():
 
 
 # ---------------- biblioteca (discos CHD / HDD / IMG) ----------------
+WANT_LIST, IGNORE_LIST = rn.CONFIG / "jd_disks_want.list", rn.CONFIG / "jd_disks_ignore.list"
+HOLD_DIR = Path(rn.ROOT) / "ManualRomDownloded" / "CHD"      # donde el motor deja los POSIBLE elegidos
+
+
+def _list_names(path):
+    """Nombres (minusculas) escritos tal cual en una lista de discos; ignora comentarios y core:."""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return set()
+    return {l.split("#", 1)[0].strip().lower() for l in lines if l.split("#", 1)[0].strip() and not l.strip().lower().startswith("core:")}
+
+
+def _list_set(path, name, present):
+    """Agrega o quita UNA linea con el nombre exacto; conserva comentarios y todo lo demas."""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        lines = []
+    keep = [l for l in lines if l.split("#", 1)[0].strip().lower() != name.lower()]
+    if present:
+        keep.append(name)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text("\n".join(keep) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def _held(name):
+    d = HOLD_DIR / name
+    try:
+        return sorted(p.name for p in d.iterdir() if p.is_file() and p.suffix.lower() == ".chd")
+    except OSError:
+        return []
+
+
 @app.get("/api/library")
 def library():
     try:
         items = json.loads((rn.CONFIG / "JD_Discos.json").read_text())
     except Exception:
-        return {"items": [], "resumen": None, "actualizado": None}
-    out = [{"nombre": i.get("name"), "tipo": i.get("kind"), "estado": i.get("status"), "destino": i.get("dest"),
-            "grupo": i.get("group"), "cores": i.get("rbfs") or [], "mras": i.get("mras") or [], "tam": i.get("size"),
-            "chd": i.get("chd_name"), "torrent": (i.get("torrent") or {}).get("file")} for i in items]
+        return {"items": [], "resumen": None, "actualizado": None, "marcados": 0}
+    want, ign = _list_names(WANT_LIST), _list_names(IGNORE_LIST)
+    out = []
+    for i in items:
+        n = (i.get("name") or "").lower()
+        out.append({"nombre": i.get("name"), "tipo": i.get("kind"), "estado": i.get("status"), "destino": i.get("dest"),
+                    "grupo": i.get("group"), "cores": i.get("rbfs") or [], "mras": i.get("mras") or [], "tam": i.get("size"),
+                    "chd": i.get("chd_name"), "torrent": (i.get("torrent") or {}).get("file"),
+                    "marca": "bajar" if n in want else "ignorar" if n in ign else None,
+                    "en_espera": _held(i.get("name") or "") if i.get("kind") == "POSIBLE" else []})
     mt = (rn.CONFIG / "JD_Discos.json").stat().st_mtime
-    return {"items": out, "resumen": disks_summary(), "actualizado": mt}
+    pend = sum(1 for x in out if x["marca"] == "bajar" and len(x["en_espera"]) < len([c for c in (x["chd"] or "").split(",") if c.strip()]))
+    return {"items": out, "resumen": disks_summary(), "actualizado": mt, "marcados": pend, "espera": str(HOLD_DIR).replace(rn.ROOT, "", 1).lstrip("/")}
+
+
+@app.post("/api/library/mark")
+def library_mark(body: dict = Body(...)):
+    """{"nombre": set, "marca": "bajar" | "ignorar" | null}. Solo discos POSIBLE (los demas los decide el motor)."""
+    if runner.busy:
+        raise HTTPException(409, "hay una corrida activa: espera a que termine")
+    name, marca = str(body.get("nombre") or ""), body.get("marca")
+    if marca not in ("bajar", "ignorar", None):
+        raise HTTPException(400, "marca invalida")
+    try:
+        items = json.loads((rn.CONFIG / "JD_Discos.json").read_text())
+    except Exception:
+        raise HTTPException(404, "aun no hay revision de discos")
+    it = next((i for i in items if (i.get("name") or "") == name), None)
+    if not it or it.get("kind") != "POSIBLE" or not re.fullmatch(r"[\w.\-]+", name):
+        raise HTTPException(404, "solo se pueden marcar discos POSIBLE de la ultima revision")
+    _list_set(WANT_LIST, name, marca == "bajar")
+    _list_set(IGNORE_LIST, name, marca == "ignorar")
+    return {"ok": True, "nombre": name, "marca": marca}
 
 
 # ---------------- ajustes y probar conexion ----------------
