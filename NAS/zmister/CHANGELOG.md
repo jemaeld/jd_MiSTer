@@ -3,6 +3,10 @@
 Formato: `## X.Y.Z (fecha)`. MAYOR cambia el logo y el rediseño; MENOR agrega funciones; PARCHE corrige.
 El logo NO cambia dentro de una misma versión mayor (2.x); solo cambia en 3.0.
 
+## 2.1.2 (2026-12-31)
+- Botón Actualizar: justo después de actualizar ya no aparece "el ayudante no está corriendo" (mientras descargaba no dejaba latido).
+- Ayudante `zmister-updater`: el latido sigue durante la descarga, el log queda corto (`pull --quiet`) y se recarga solo cuando llega un script nuevo (aplica desde el siguiente reinicio del ayudante).
+
 ## 2.1.1 (2026-12-31)
 - El estado de Linux/MiSTer/menu se revisa cada 5 minutos y MQTT (`zmister/sistema`, sensor de Home Assistant) se actualiza en cuanto cambia, también fuera de una corrida; antes podía quedar "pendiente" hasta la siguiente corrida. Solo se publica si cambió.
 - Primera versión instalada con el botón Actualizar.

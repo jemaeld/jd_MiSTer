@@ -42,6 +42,13 @@ class Update(unittest.TestCase):
         (CFG / "updater.alive").write_text(str(time.time() - 120))
         self.assertFalse(updates.updater_state(CFG)["ayudante_activo"])
 
+    def test_recien_actualizado_no_parece_apagado(self):
+        (CFG / "updater.alive").write_text(str(time.time() - 90))                 # no latio mientras descargaba
+        (CFG / "update.status").write_text(json.dumps({"estado": "ok", "rc": 0, "fin": time.time() - 10}))
+        self.assertTrue(updates.updater_state(CFG)["ayudante_activo"])
+        (CFG / "update.status").write_text(json.dumps({"estado": "ok", "rc": 0, "fin": time.time() - 600}))
+        self.assertFalse(updates.updater_state(CFG)["ayudante_activo"])
+
     def test_ya_al_dia(self):
         self.alive(); self.fake(hay_nueva=False, disponible=main.VERSION)
         self.assertEqual(self.c.post("/api/update").status_code, 400)
@@ -73,7 +80,7 @@ class Update(unittest.TestCase):
         d = Path(tempfile.mkdtemp())
         updates.install_script(HOME, d)
         sh = (d / "updater.sh").read_text()
-        self.assertIn("pull zmister", sh); self.assertIn("up -d zmister", sh); self.assertNotIn("rm -rf", sh)
+        self.assertIn("pull --quiet zmister", sh); self.assertIn("up -d zmister", sh); self.assertNotIn("rm -rf", sh)
         self.assertEqual(subprocess.run(["sh", "-n", str(d / "updater.sh")]).returncode, 0)
 
 

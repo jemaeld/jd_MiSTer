@@ -79,6 +79,9 @@ def updater_state(config):
         st = json.loads((config / "update.status").read_text())
     except Exception:  # noqa: BLE001
         st = None
+    # Recien actualizado: el ayudante viejo no late mientras descarga; tras terminar vuelve en segundos.
+    if not alive and st and st.get("fin") and time.time() - float(st["fin"]) < 120:
+        alive = True
     try:
         log = (config / "update.log").read_text(errors="replace")[-3000:]
     except Exception:  # noqa: BLE001
