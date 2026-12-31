@@ -101,11 +101,23 @@ def cron_loop():
             print("[zmister] cron: hay una corrida activa, se omite", flush=True)
 
 
+def system_loop():
+    """Linux/MiSTer/menu tambien puede cambiar fuera de una corrida (marcar como hecho, archivo editado):
+    se revisa cada 5 min y MQTT solo se entera si cambio."""
+    while True:
+        time.sleep(300)
+        try:
+            bridge.check_system()
+        except Exception as e:  # noqa: BLE001
+            print(f"[zmister] revisar sistema: {e}", flush=True)
+
+
 @app.on_event("startup")
 def startup():
     updates.install_script(HOME, rn.CONFIG)
     bridge.start()
     threading.Thread(target=cron_loop, daemon=True).start()
+    threading.Thread(target=system_loop, daemon=True).start()
 
 
 # ---------------- version ----------------

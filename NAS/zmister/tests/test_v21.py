@@ -97,13 +97,26 @@ class Sistema(unittest.TestCase):
         self.put({"Linux": "2", "menu.rbf": "a"}, {"Linux": "1", "menu.rbf": "a"})
         for _ in range(3):
             av.revisar(lambda *a, **k: pubs.append(a), lambda t, m: avisos.append(m))
-        self.assertEqual(len(avisos), 1); self.assertIn("Linux 2", avisos[0]); self.assertEqual(len(pubs), 3)
+        self.assertEqual(len(avisos), 1); self.assertIn("Linux 2", avisos[0]); self.assertEqual(len(pubs), 1)
         self.put({"Linux": "3", "menu.rbf": "a"}, {"Linux": "1", "menu.rbf": "a"})           # otra version -> otro aviso
         av.revisar(lambda *a, **k: None, lambda t, m: avisos.append(m))
         self.assertEqual(len(avisos), 2)
         self.put({"Linux": "3", "menu.rbf": "a"}, {"Linux": "3", "menu.rbf": "a"})           # marcado como hecho
         self.assertFalse(av.revisar(lambda *a, **k: None, lambda t, m: avisos.append(m))["pendiente"])
         self.assertEqual(len(avisos), 2)
+
+    def test_sistema_solo_se_publica_si_cambia(self):
+        pubs = []
+        av = sistema.Avisador(self.d)
+        self.put({"Linux": "2"}, {"Linux": "1"})
+        av.revisar(lambda *a, **k: pubs.append(a[1]), lambda t, m: None)
+        av.revisar(lambda *a, **k: pubs.append(a[1]), lambda t, m: None)          # igual: no publica
+        self.assertEqual(len(pubs), 1)
+        self.put({"Linux": "2"}, {"Linux": "2"})                                   # marcado a mano fuera de una corrida
+        av.revisar(lambda *a, **k: pubs.append(a[1]), lambda t, m: None)
+        self.assertEqual(len(pubs), 2); self.assertFalse(pubs[-1]["pendiente"])
+        av.revisar(lambda *a, **k: pubs.append(a[1]), lambda t, m: None, force=True)   # reconexion: siempre
+        self.assertEqual(len(pubs), 3)
 
     def test_sin_broker_no_se_da_por_avisado(self):
         os.environ.setdefault("MQTT_TOPIC", "zmister")

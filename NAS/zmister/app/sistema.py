@@ -33,6 +33,7 @@ class Avisador:
     def __init__(self, config, path=None):
         self.config = Path(config)
         self.path = Path(path) if path else self.config / "zm_avisos.json"
+        self.ultimo = None                      # lo ultimo publicado en <prefijo>/sistema
 
     def _avisadas(self):
         try:
@@ -40,9 +41,13 @@ class Avisador:
         except Exception:  # noqa: BLE001
             return set()
 
-    def revisar(self, publish, notice):
+    def revisar(self, publish, notice, force=False):
+        """force=True al (re)conectar; si no, solo publica cuando el estado cambio (se llama cada pocos minutos)."""
         est = estado(self.config)
-        publish("sistema", {k: est[k] for k in ("pendiente", "cambios", "aplicado")}, retain=True)
+        payload = {k: est[k] for k in ("pendiente", "cambios", "aplicado")}
+        if force or payload != self.ultimo:
+            publish("sistema", payload, retain=True)
+            self.ultimo = payload
         if est["pendiente"]:
             hechas = self._avisadas()
             if est["firma"] not in hechas:

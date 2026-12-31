@@ -3,6 +3,10 @@
 Formato: `## X.Y.Z (fecha)`. MAYOR cambia el logo y el rediseño; MENOR agrega funciones; PARCHE corrige.
 El logo NO cambia dentro de una misma versión mayor (2.x); solo cambia en 3.0.
 
+## 2.1.1 (2026-12-31)
+- El estado de Linux/MiSTer/menu se revisa cada 5 minutos y MQTT (`zmister/sistema`, sensor de Home Assistant) se actualiza en cuanto cambia, también fuera de una corrida; antes podía quedar "pendiente" hasta la siguiente corrida. Solo se publica si cambió.
+- Primera versión instalada con el botón Actualizar.
+
 ## 2.1.0 (2026-12-31)
 - Botón **Actualizar** (Acerca de): muestra la versión publicada en GitHub y sus notas, y actualiza sin terminal. Lo hace el contenedor ayudante `zmister-updater` (único con acceso a Docker: solo `pull` + `up -d` de zmister); zMiSter solo deja la solicitud. No actualiza durante una corrida ni si la imagen aún no está publicada.
 - **Biblioteca**: tabla de discos (CHD/HDD/IMG) de `JD_Discos.json` con resumen por estado, búsqueda y filtros.

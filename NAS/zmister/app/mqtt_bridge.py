@@ -67,18 +67,18 @@ class Bridge:
         self.publish("estado", "running" if self.runner.busy else "idle", retain=True)
         self._discovery()
         self.connected = True
-        self.check_system()
+        self.check_system(force=True)
         self.log("mqtt: conectado")
 
     def _on_disconnect(self, c, userdata, flags, rc, props=None):
         self.connected = False
 
-    def check_system(self):
+    def check_system(self, force=False):
         """Estado de Linux/MiSTer/menu (retenido) y aviso unico por version nueva. Solo con el broker conectado,
         asi un aviso nunca se da por enviado sin haberse publicado."""
         if self.client is None or not self.connected:
             return None
-        return self.avisador.revisar(self.publish, self.notice)
+        return self.avisador.revisar(self.publish, self.notice, force)
 
     def _on_message(self, c, userdata, msg):
         self.on_command(msg.payload, bool(msg.retain))
