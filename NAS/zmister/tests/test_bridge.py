@@ -52,7 +52,7 @@ class BridgeTests(unittest.TestCase):
     def test_descubrimiento_usa_el_prefijo(self):
         self.b._discovery()
         topics = [t for t, _, r in self.b.client.pubs if t.startswith("homeassistant/") and r]
-        self.assertEqual(len(topics), 3)
+        self.assertEqual(len(topics), 4)
         self.assertTrue(all(f"/{mqtt_bridge.PREFIX}/" in t for t in topics))
         for t, p, _ in self.b.client.pubs:
             if t.startswith("homeassistant/"):

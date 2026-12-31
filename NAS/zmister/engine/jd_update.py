@@ -85,6 +85,7 @@ CHECK_SCAN = ["_Arcade", "_Ongo", ORGANIZER]        # donde las busca la revisio
 DEFAULT_ROM_DIRS = ["games/mame", "games/hbmame"]
 DEFAULT_CORES_DIR = "_Arcade/cores"
 # Version del script: se muestra en el menu, en los logs y con --version. Subela en cada cambio.
+#   1.8.0 (2026-12-31)  --json-events: lineas "@@ZM {json}" con etapas y resumenes para zMiSter 2.1 (progreso y numeros de Inicio); sin otros cambios.
 #   1.7.0 (2026-12-30)  variable de entorno JD_CONFIG: carpeta de estado separada del script (para el contenedor zMiSTer 2.0); sin otros cambios.
 #   1.6.0 (2026-11-28)  fuentes GitHub sin DB (seccion con github = usuario/repo y get = origen -> destino), p.ej. NGage, VSmile, Pippin.
 #   1.5.0 (2026-11-28)  menu reorganizado y simple + ayuda (h); nueva opcion: bajar UN zip por nombre exacto a ManualRomDownloded/.
@@ -97,8 +98,8 @@ DEFAULT_CORES_DIR = "_Arcade/cores"
 #   1.1.0 (2026-11-24)  fetch: cuenta regresiva de 60 s y descarga sola (sin terminal: sin preguntar); _PAST DEBUT y _PAST UPDATED guardan los ultimos 10 updates (antes 3).
 #   1.0.0 (2026-11-20)  primera version numerada: descarga selectiva por Deluge+FTP, conversion CHD con chdman,
 #                       sin fuente local, comprobacion de discos dentro de revisar/todo, FTP 'base'/prefijos.
-VERSION = "1.7.0"
-VERSION_DATE = "2026-12-30"
+VERSION = "1.8.0"
+VERSION_DATE = "2026-12-31"
 
 # Fuente local de ROMs (opcional). Vacia = sin fuente local: los zips y discos se obtienen SOLO de los torrents.
 # Para volver a usar una fuente local: ponla aqui o pasa --source RUTA.
@@ -137,6 +138,16 @@ print_lock = threading.Lock()
 def log(msg=""):
     with print_lock:
         print(msg, flush=True)
+
+
+JSON_EVENTS = False   # --json-events: ademas del texto, eventos de maquina para zMiSter
+
+
+def zm_event(ev, **data):
+    """Con --json-events imprime una linea '@@ZM {json}' (etapas y resumenes). Sin la opcion no hace nada."""
+    if JSON_EVENTS:
+        with print_lock:
+            print("@@ZM " + json.dumps(dict(ev=ev, **data), ensure_ascii=False, default=str), flush=True)
 
 
 # =====================================================================
@@ -988,6 +999,8 @@ def run_update(args, root):
     if not args.fast and (HASHES.hits or HASHES.reads):
         log(f"MD5: {HASHES.hits} archivos sin releer (cache) | {HASHES.reads} leidos del disco")
     log(f"\nDescarga lista. Descargados: {total['ok']} | Al dia: {total['skipped']} | Fallidos: {total['failed']}")
+    zm_event("update", descargados=total["ok"], al_dia=total["skipped"], fallidos=total["failed"],
+             md5_cache=HASHES.hits, md5_leidos=HASHES.reads)
     return total
 
 
@@ -1291,6 +1304,8 @@ def organize(root, plan, errors, mode, org, dry_run, yes, cores_rel=DEFAULT_CORE
     per_core = Counter(it["core"] for it in plan)
     log(f"Cores distintos: {len(per_core)} | por procesar: {len(todo)} | ya en su lugar: {len(inplace)} | "
         f"conflictos de nombre: {len(conflicts)} | con error de lectura: {len(errors)}")
+    zm_event("organizar", mras=len(plan), cores=len(per_core), por_procesar=len(todo), en_su_lugar=len(inplace),
+             conflictos=len(conflicts), errores=len(errors))
     log("Top cores: " + ", ".join(f"{c} ({n})" for c, n in per_core.most_common(12))
         + (f" ... y {len(per_core) - 12} mas" if len(per_core) > 12 else ""))
     for it in conflicts[:10]:
@@ -2216,6 +2231,8 @@ def print_summary(root, R, args):
     log(f"Zips declarados ausentes pero innecesarios (merged): {len(R.unneeded)} MRA | zips por conseguir: {len(R.need_zips)}")
     log(f"Cores .rbf Missing: {len(R.missing_cores)} | problemas de MRA: {len(R.mra_problems)} | zips danados: {len(R.bad_zips)}")
     log(f"Info: .rbf sin MRA: {len(R.orphans)} | cores con varias versiones: {len(R.multi)}")
+    zm_event("check", mras=len(R.entries), cargan=R.n_load, no_cargan=R.n_solv + R.n_falta, falta_rom=R.n_falta,
+             zips_por_conseguir=len(R.need_zips), cores_missing=len(R.missing_cores), zips_danados=len(R.bad_zips))
     log(f"Log: {STATE_DIR / args.log}   (para leerlo aqui: python3 jd_update.py log, o la opcion v del menu)")
 
 
@@ -2279,6 +2296,7 @@ def record_history(root, dry_run, mode="symlink"):
                f"{'...' if len(bases) > 6 else ''})" if by_core else ""
     log(f"MRA nuevas en este update: {len(new)} | actualizadas: {len(upd)}{por_core}  "
         "(van a _DEBUT / _UPDATED al organizar)")
+    zm_event("mras", nuevas=len(new), actualizadas=len(upd))
 
 
 def az_letter(name):
@@ -4499,6 +4517,7 @@ def cmd_fetch(root, args):
     n_conv = sum(1 for j in jobs.values() for o in j["outs"] if o["type"] == "conv") + len(local_conv)
     log(f"\nRESUMEN: {len(jobs)} archivo(s) a bajar de torrents = {fmt_size(total)} | {n_conv} conversion(es) CHD->imagen | "
         f"{len(local_conv)} ya con CHD local")
+    zm_event("fetch_plan", archivos=len(jobs), bytes=total, conversiones=n_conv, chd_local=len(local_conv))
     if not jobs and not local_conv:
         log("Nada que descargar ni convertir.")
         return 0
@@ -4589,6 +4608,8 @@ def cmd_fetch(root, args):
             ftp.close()
     flog(f"\nLISTO: {report['files']} archivo(s) traidos ({fmt_size(report['bytes'])}), {report['placed']} colocados, "
          f"{report['converted']} convertidos, {failed} fallo(s). Log: {STATE_DIR / FETCH_LOG}")
+    zm_event("fetch", traidos=report["files"], bytes=report["bytes"], colocados=report["placed"],
+             convertidos=report["converted"], fallos=failed)
     if what != "disks" and report["files"]:
         log("\nRevision final de las MRA con lo nuevo:")
         cmd_check(root, args)
@@ -4814,11 +4835,14 @@ def run_action(act, root, args):
         cmd_rescan(root, args)
     elif act == "all":
         log("\n##### 1/4  ACTUALIZAR DBs #####")
+        zm_event("etapa", n=1, total=4, nombre="Actualizar DBs")
         failed = run_update(args, root)["failed"]
         log("\n##### 2/4  REVISAR ROMS + COMPROBAR DISCOS (CHD/HDD/IMG) #####")
+        zm_event("etapa", n=2, total=4, nombre="Revisar ROMs y discos")
         cmd_check(root, args, copy=True)
         cmd_disks(root, args)
         log("\n##### 3/4  DESCARGAR LO QUE FALTA (torrents via Deluge) Y CONVERTIR CHD #####")
+        zm_event("etapa", n=3, total=4, nombre="Descargar y convertir")
         args.skip_copy = True
         args.skip_disks_scan = True
         try:
@@ -4827,6 +4851,7 @@ def run_action(act, root, args):
             args.skip_copy = False
             args.skip_disks_scan = False
         log("\n##### 4/4  ORGANIZAR MRA POR CORE (al final, con todo ya descargado) #####")
+        zm_event("etapa", n=4, total=4, nombre="Organizar")
         cmd_organize(root, args)
         if not args.dry_run:
             system_notice(show_ok=True)
@@ -5148,9 +5173,12 @@ def main():
     ap.add_argument("--no-cache", action="store_true", help=f"no usar {CACHE_FILE}")
     ap.add_argument("--log", default=CHECK_LOG, help=f"nombre del log de revision (def. {CHECK_LOG})")
     ap.add_argument("--dry-run", action="store_true", help="no descarga, no copia, no crea nada")
+    ap.add_argument("--json-events", action="store_true", help="ademas del texto, lineas '@@ZM {json}' con etapas y resumenes (zMiSter)")
     ap.add_argument("--yes", "-y", action="store_true", help="no pedir confirmaciones")
     args = ap.parse_args()
     args.ini = args.list
+    global JSON_EVENTS
+    JSON_EVENTS = args.json_events
 
     root = Path(args.root).expanduser().resolve() if args.root else detect_root()
     if not root.is_dir():

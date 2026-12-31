@@ -10,7 +10,8 @@ except ImportError:  # pragma: no cover
     mqtt = None
 
 from guard import CommandGuard
-from runner import Busy, CONFIG
+from sistema import Avisador
+from runner import Busy, CONFIG, Runner
 
 PREFIX = os.environ.get("MQTT_TOPIC", "zmister")
 
@@ -21,6 +22,8 @@ class Bridge:
         self.log = log
         self.guard = CommandGuard(CONFIG / "mqtt_ids.json")
         self.client = None
+        self.connected = False
+        self.avisador = Avisador(CONFIG)
         self.enabled = bool(os.environ.get("MQTT_HOST")) and mqtt is not None
 
     # ---- logica de ordenes (sin red, probable) ----
@@ -50,6 +53,7 @@ class Bridge:
         c.will_set(f"{PREFIX}/disponible", "offline", qos=1, retain=True)
         c.on_connect = self._on_connect
         c.on_message = self._on_message
+        c.on_disconnect = self._on_disconnect
         c.reconnect_delay_set(2, 60)
         c.connect_async(os.environ["MQTT_HOST"], int(os.environ.get("MQTT_PORT", "1883")), keepalive=30, clean_start=True)
         c.loop_start()
@@ -62,7 +66,19 @@ class Bridge:
         c.publish(f"{PREFIX}/disponible", "online", qos=1, retain=True)
         self.publish("estado", "running" if self.runner.busy else "idle", retain=True)
         self._discovery()
+        self.connected = True
+        self.check_system()
         self.log("mqtt: conectado")
+
+    def _on_disconnect(self, c, userdata, flags, rc, props=None):
+        self.connected = False
+
+    def check_system(self):
+        """Estado de Linux/MiSTer/menu (retenido) y aviso unico por version nueva. Solo con el broker conectado,
+        asi un aviso nunca se da por enviado sin haberse publicado."""
+        if self.client is None or not self.connected:
+            return None
+        return self.avisador.revisar(self.publish, self.notice)
 
     def _on_message(self, c, userdata, msg):
         self.on_command(msg.payload, bool(msg.retain))
@@ -84,13 +100,20 @@ class Bridge:
     def on_runner_event(self, kind, job):
         if kind == "start":
             self.publish("estado", "running", retain=True)
-        elif kind == "progress":
-            self.publish("progreso", {"id": job["id"], "lineas": len(job["lines"]), "ultima": job["lines"][-1][:200] if job["lines"] else ""})
+        elif kind in ("progress", "stage"):
+            st = job.get("stage") or {}
+            self.publish("progreso", {"id": job["id"], "lineas": len(job["lines"]), "etapa": st.get("n"), "etapas": st.get("total"),
+                                      "nombre_etapa": st.get("nombre"), "ultima": job["lines"][-1][:200] if job["lines"] else ""})
         elif kind == "end":
-            ok = job["rc"] == 0
-            self.publish("estado", "ok" if ok else "error", retain=True)
-            self.publish("resumen", {"id": job["id"], "accion": job["action"], "origen": job["source"], "rc": job["rc"],
-                                     "duracion_s": round(job["ended"] - job["started"], 1), "lineas": len(job["lines"])}, retain=True)
+            estado = Runner.outcome(job)
+            sm = job.get("summary") or {}
+            self.publish("estado", estado, retain=True)
+            self.publish("resumen", {"id": job["id"], "accion": job["action"], "origen": job["source"], "rc": job["rc"], "estado": estado,
+                                     "duracion_s": round(job["ended"] - job["started"], 1), "lineas": len(job["lines"]),
+                                     "descargados": (sm.get("update") or {}).get("descargados"),
+                                     "zips_traidos": (sm.get("fetch") or {}).get("traidos"),
+                                     "no_cargan": (sm.get("check") or {}).get("no_cargan")}, retain=True)
+            self.check_system()
 
     def notice(self, kind, message):
         self.publish("aviso", {"tipo": kind, "mensaje": message})
@@ -108,6 +131,10 @@ class Bridge:
             f"{base % 'sensor'}/resumen/config": {"name": "Ultima corrida (s)", "unique_id": f"{PREFIX}_resumen", "state_topic": f"{PREFIX}/resumen",
                                                   "value_template": "{{ value_json.duracion_s }}", "unit_of_measurement": "s",
                                                   "json_attributes_topic": f"{PREFIX}/resumen", "availability_topic": avail, "device": dev},
+            f"{base % 'binary_sensor'}/sistema/config": {"name": "Linux/MiSTer por actualizar", "unique_id": f"{PREFIX}_sistema",
+                                                         "state_topic": f"{PREFIX}/sistema", "device_class": "update",
+                                                         "value_template": "{{ 'ON' if value_json.pendiente else 'OFF' }}",
+                                                         "json_attributes_topic": f"{PREFIX}/sistema", "availability_topic": avail, "device": dev},
         }
         for t, p in cfg.items():
             self.client.publish(t, json.dumps(p), qos=1, retain=True)

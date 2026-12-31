@@ -33,7 +33,10 @@ table{width:100%;border-collapse:separate;border-spacing:0}th{text-align:left;co
 textarea,input[type=text]{width:100%;background:#0E131B;border:1px solid var(--line2);border-radius:10px;color:var(--tx);padding:10px 12px;font:13px/1.6 'JetBrains Mono',monospace}input[type=text]{min-height:44px}
 .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
 label.chk{display:flex;gap:10px;align-items:center;min-height:44px}input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
-.cur{border-color:var(--acc)}ul.n{margin:6px 0 0;padding-left:20px;color:var(--tx2)}
+.cur{border-color:var(--acc)}.kpi b{display:block;font:700 28px 'Space Grotesk',sans-serif;line-height:1.2}.kpi span{color:var(--mute);font-size:13px}.kpi small{color:var(--tx2);font-size:12px}
+select{min-height:44px;background:#0E131B;border:1px solid var(--line2);border-radius:10px;color:var(--tx);padding:0 12px;font:13px Inter,sans-serif}
+td.dsk{min-width:220px;max-width:340px}td.dsk span{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stage{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.stage i{flex:1 1 60px;height:6px;border-radius:3px;background:var(--line)}.stage i.done{background:var(--acc)}.stage i.now{background:var(--warn)}ul.n{margin:6px 0 0;padding-left:20px;color:var(--tx2)}
 @media(max-width:820px){aside{flex-basis:100%;flex-direction:row;overflow-x:auto;padding:10px}.brand{padding:0 8px 0 0}.foot{display:none}nav{display:flex}main{padding:20px 16px}}
 </style>
 </head>
@@ -42,10 +45,11 @@ label.chk{display:flex;gap:10px;align-items:center;min-height:44px}input[type=ch
   <aside>
     <div class="brand"><img id="logo" src="assets/logo-v2.svg" alt="Logo zMiSter"><div><b>zMiSter</b><small id="ver2">2.0</small></div></div>
     <nav>
-      <a href="#inicio" data-p="inicio">Inicio</a><a href="#envivo" data-p="envivo">En vivo</a><a href="#fuentes" data-p="fuentes">Fuentes</a>
-      <a href="#zip" data-p="zip">Bajar un ZIP</a><a href="#historial" data-p="historial">Historial</a><a href="#acerca" data-p="acerca">Acerca de</a>
+      <a href="#inicio" data-p="inicio">Inicio</a><a href="#envivo" data-p="envivo">En vivo</a><a href="#biblioteca" data-p="biblioteca">Biblioteca</a>
+      <a href="#fuentes" data-p="fuentes">Fuentes</a><a href="#zip" data-p="zip">Bajar un ZIP</a><a href="#historial" data-p="historial">Historial</a>
+      <a href="#ajustes" data-p="ajustes">Ajustes</a><a href="#acerca" data-p="acerca">Acerca de</a>
     </nav>
-    <div class="foot"><span><span class="dot" id="d-run"></span><span id="t-run">...</span></span><span><span class="dot" id="d-mqtt"></span><span id="t-mqtt">MQTT</span></span><span class="mono" id="t-ver">v...</span></div>
+    <div class="foot"><span><span class="dot" id="d-run"></span><span id="t-run">...</span></span><span><span class="dot" id="d-mqtt"></span><span id="t-mqtt">MQTT</span></span><span class="mono" id="t-ver">v...</span><a href="#acerca" id="t-upd" class="chip info" style="display:none;text-decoration:none;align-self:flex-start"></a></div>
   </aside>
   <main id="view"></main>
 </div>
@@ -55,23 +59,40 @@ let V=null, S=null, es=null;
 const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const fmt=s=>s<90?Math.round(s)+' s':Math.round(s/60)+' min';
 const when=t=>new Date(t*1000).toLocaleString('es-MX');
+const num=n=>n==null?'—':Number(n).toLocaleString('es-MX');
+const sz=b=>b==null?'—':b>=1e9?(b/1e9).toFixed(1)+' GB':b>=1e6?Math.round(b/1e6)+' MB':Math.round(b/1e3)+' KB';
+const chipOf=x=>{const e=x.estado||(x.rc===0?'ok':'error');return e==='ok'?'<span class="chip ok">OK</span>':e==='cancelada'?'<span class="chip warn">Cancelada</span>':`<span class="chip bad">ERROR ${esc(x.rc)}</span>`};
+const stageBar=st=>st?`<div class="stage">${Array.from({length:st.total},(_,i)=>`<i class="${i+1<st.n?'done':i+1===st.n?'now':''}"></i>`).join('')}<span class="sub" style="flex-basis:100%">Etapa ${st.n}/${st.total}: ${esc(st.nombre)}</span></div>`:'';
+const DSTATE={'OK':'ok','LOCAL':'ok','COPIAR':'info','CONVERTIR':'info','BAJAR':'warn','APROX':'warn','POSIBLE':'warn','SIN FUENTE':'bad','SIN TORRENT CARGADO':'bad'};
 async function refresh(){try{S=await api('status');$('#d-run').style.background=S.busy?'var(--warn)':'var(--ok)';$('#t-run').textContent=S.busy?'Ejecutando: '+S.job.action:'En espera';
- $('#d-mqtt').style.background=S.mqtt?'var(--ok)':'var(--mute)';$('#t-mqtt').textContent=S.mqtt?'MQTT activo':'MQTT apagado'}catch(e){}}
-async function init(){V=await api('version');$('#logo').src=V.logo;document.querySelector('link[rel=icon]').href=V.logo;$('#ver2').textContent=V.major+'.0';$('#t-ver').textContent='v'+V.version+' · motor '+V.engine;document.title=V.title;await refresh();route();let lb=null;setInterval(async()=>{await refresh();if(S&&lb!==null&&lb!==S.busy&&(location.hash==='#inicio'||!location.hash))route();lb=S?S.busy:null},4000)}
+ $('#d-mqtt').style.background=S.mqtt?(S.mqtt_ok?'var(--ok)':'var(--warn)'):'var(--mute)';$('#t-mqtt').textContent=S.mqtt?(S.mqtt_ok?'MQTT conectado':'MQTT sin conexión'):'MQTT apagado';
+ const sb=$('#stagebox');if(sb)sb.innerHTML=S.busy?stageBar(S.job.stage):''}catch(e){}}
+async function init(){V=await api('version');$('#logo').src=V.logo;document.querySelector('link[rel=icon]').href=V.logo;$('#ver2').textContent=V.major+'.0';$('#t-ver').textContent='v'+V.version+' · motor '+V.engine;document.title=V.title;await refresh();route();checkUpd();setInterval(checkUpd,15*60*1000);let lb=null;setInterval(async()=>{await refresh();if(S&&lb!==null&&lb!==S.busy&&(location.hash==='#inicio'||!location.hash))route();lb=S?S.busy:null},4000)}
+async function checkUpd(){try{const u=await api('update');const b=$('#t-upd');if(u.hay_nueva){b.textContent='Nueva versión '+u.disponible;b.style.display='inline-block'}else b.style.display='none';return u}catch(e){}}
 const pages={
 inicio(soft){const last=S&&S.last;const sys=S&&S.system;return `
 <header><h1>Inicio</h1><span class="sub">Un botón hace todo el proceso: actualizar, revisar, descargar, convertir y organizar.</span></header>
 <section class="card hero"><img class="wm" src="${V.logo}" alt=""><div><h2>Ejecutar todo</h2><p class="sub" style="margin:4px 0 0">Mismo resultado que <span class="mono">docker exec zmister zm all</span> y que la orden MQTT.</p>
 <label class="chk"><input type="checkbox" id="dry"> Solo simulacro (no cambia archivos)</label></div>
 <button class="btn big" id="go" ${S&&S.busy?'disabled':''}>${S&&S.busy?'Ejecutando…':'Ejecutar todo'}</button></section>
-<section class="card"><h2>Última ejecución</h2>${last?`<p style="margin:8px 0 0">${when(last.started)} · ${esc(last.action)} (${esc(last.source)}) · ${fmt(last.duration)} <span class="chip ${last.rc===0?'ok':'bad'}">${last.rc===0?'OK':'ERROR '+last.rc}</span></p>`:'<p class="sub">Aún no hay ejecuciones.</p>'}
-${S&&S.cron?`<p class="sub">Programada: <span class="mono">${esc(S.cron)}</span></p>`:''}</section>
+<section class="grid" id="kpis"></section>
+<section class="card"><h2>Última ejecución</h2>${last?`<p style="margin:8px 0 0">${when(last.started)} · ${esc(last.action)} (${esc(last.source)}) · ${fmt(last.duration)} ${chipOf(last)}</p>`:'<p class="sub">Aún no hay ejecuciones.</p>'}
+${S&&S.cron?`<p class="sub">Programada: <span class="mono">${esc(S.cron)}</span>${S.next_cron?' · próxima: '+when(S.next_cron):''}</p>`:'<p class="sub">Sin ejecución programada (Ajustes).</p>'}</section>
 <section class="card" id="sysbox"></section>`},
-envivo(){return `<header><h1>En vivo</h1><span class="sub">Salida del motor en tiempo real.</span></header><div class="row"><button class="btn sec" id="cancel">Cancelar</button><button class="btn sec" id="copy">Copiar log</button></div><pre id="log">Esperando…</pre>`},
+envivo(){return `<header><h1>En vivo</h1><span class="sub">Salida del motor en tiempo real.</span></header><div id="stagebox">${S&&S.busy?stageBar(S.job.stage):''}</div><div class="row"><button class="btn sec" id="cancel">Cancelar</button><button class="btn sec" id="copy">Copiar log</button></div><pre id="log">Esperando…</pre>`},
 fuentes(){return `<header><h1>Fuentes</h1><span class="sub">Edita jd_update.list (se guarda copia .bak). Gana la primera fuente que traiga una ruta.</span></header><textarea id="src" rows="26"></textarea><div class="row"><button class="btn" id="save">Guardar</button><span id="msg" class="sub"></span></div>`},
 zip(){return `<header><h1>Bajar un ZIP</h1><span class="sub">Nombre exacto; se descarga a ManualRomDownloded/. Si no existe te avisa.</span></header><div class="card"><div class="row"><input type="text" id="zn" placeholder="finalapr.zip" style="max-width:420px"><button class="btn" id="zgo">Buscar y bajar</button></div></div>`},
 historial(){return `<header><h1>Historial</h1><span class="sub">Cada ejecución guarda su log.</span></header><div class="card" style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th>Acción</th><th>Origen</th><th>Duración</th><th>Resultado</th><th></th></tr></thead><tbody id="hb"></tbody></table></div><pre id="hlog" style="display:none"></pre>`},
+biblioteca(){return `<header><h1>Biblioteca</h1><span class="sub">Discos de los juegos (CHD / HDD / IMG) según la última revisión del motor.</span></header>
+<section class="grid" id="lsum"></section>
+<div class="card"><div class="row"><input type="text" id="lq" placeholder="Buscar juego, core o archivo" style="max-width:360px"><select id="lst"><option value="">Todos los estados</option></select><select id="lk"><option value="">Todos los tipos</option><option>FIJO</option><option>OSD</option><option>POSIBLE</option></select><span class="sub" id="lcount"></span></div></div>
+<div class="card" style="overflow-x:auto"><table><thead><tr><th>Disco</th><th>Tipo</th><th>Estado</th><th>Core</th><th>Tamaño</th><th>Destino / fuente</th></tr></thead><tbody id="lb"><tr><td colspan=6 class="sub">Cargando…</td></tr></tbody></table></div>`},
+ajustes(){return `<header><h1>Ajustes</h1><span class="sub">Sin contraseñas aquí: MQTT va en /config/secrets.env y Deluge/FTP en /config/jd_deluge.ini (permisos 600).</span></header>
+<section class="card"><h2>Ejecución programada</h2><p class="sub" style="margin:4px 0 12px">Formato cron de 5 campos (minuto hora día mes día-semana). Vacío = sin programación. Se aplica al guardar, sin reiniciar.</p>
+<div class="row"><input type="text" id="cron" placeholder="30 4 * * *" style="max-width:220px"><button class="btn" id="csave">Guardar</button><span class="sub" id="cmsg"></span></div><p class="sub" id="cnext" style="margin:10px 0 0"></p></section>
+<section class="grid" id="conns"></section>`},
 acerca(){return `<header><h1>Acerca de</h1><span class="sub">Qué versión corre y qué incluye cada actualización.</span></header>
+<section class="card" id="updbox"><h2>Actualizaciones</h2><p class="sub">Buscando en GitHub…</p></section>
 <section class="card cur"><div class="row"><img src="${V.logo}" width="56" height="56" alt=""><div><h2>${esc(V.title)} · versión en ejecución ${esc(V.version)}</h2><div class="sub mono">motor jd_update ${esc(V.engine)} · build ${esc(V.build)} · logo de la serie ${V.major}.x</div></div></div>
 <p class="sub" style="margin:12px 0 0">El logo solo cambia en una versión mayor (3.0). Las revisiones 2.1, 2.1.1… no lo cambian.</p></section>
 ${V.changelog.map(c=>`<section class="card ${c.version===V.version?'cur':''}"><div class="row"><h2>${esc(c.version)}</h2><span class="sub">${esc(c.date)}</span>${c.version===V.version?'<span class="chip ok">en ejecución</span>':''}</div><ul class="n">${c.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul></section>`).join('')}`}
@@ -81,12 +102,51 @@ async function route(soft){const p=(location.hash||'#inicio').slice(1);if(!pages
  if(es){es.close();es=null}$('#view').innerHTML=pages[p]();hooks[p]&&hooks[p]()}
 const hooks={
 async inicio(){$('#go').onclick=async()=>{try{await api('run/'+($('#dry').checked?'dry-run':'all'),{method:'POST'});location.hash='#envivo'}catch(e){alert('No se pudo iniciar: '+e)}};
- try{const s=await api('system');const k=Object.keys(s||{});$('#sysbox').innerHTML=k.length?`<h2>Linux / MiSTer / menu</h2><p class="sub">Estado de los archivos del sistema de la SD.</p><div class="row"><span class="chip info">revisa el log de la corrida</span><button class="btn sec" id="sok">Marcar como hecho</button></div>`:'<h2>Avisos</h2><p class="sub">Sin avisos pendientes.</p>';const b=$('#sok');if(b)b.onclick=()=>api('run/system-ok',{method:'POST'}).then(()=>alert('Marcado'))}catch(e){}},
+ try{const k=await api('kpis'),u=k.update||{},c=k.check||{},d=k.discos,m=k.mras||{},f=k.fetch;const card=(v,t,n)=>`<div class="card kpi"><b>${v}</b><span>${t}</span>${n?`<br><small>${n}</small>`:''}</div>`;
+  $('#kpis').innerHTML=k.ultima_real?card(num(u.descargados),'archivos bajados',`última corrida real · ${when(k.ultima_real.started)}`)
+   +card(num(c.cargan),'MRA que cargan',c.no_cargan!=null?`${num(c.no_cargan)} no cargan · ${num(c.zips_por_conseguir)} zips por conseguir`:'')
+   +card(d?`${num(d.listos)}/${num(d.total)}`:'—','discos listos',d&&d.pendientes?`${num(d.pendientes)} pendientes (Biblioteca)`:'todos en su lugar')
+   +card(num(m.nuevas),'MRA nuevas',m.actualizadas!=null?`${num(m.actualizadas)} actualizadas${f?` · ${num(f.traidos)} zips de torrents`:''}`:'')
+   :card('—','Aún sin corrida real con números','aparecen tras la primera corrida de la 2.1')}catch(e){}
+ try{const s=await api('system');$('#sysbox').innerHTML=s.pendiente?`<h2>Linux / MiSTer / menu</h2><p class="sub">La DB oficial trae versiones que aún no marcas como puestas en la SD. Corre update_all en la MiSTer y luego marca como hecho.</p>
+  <table style="margin:8px 0"><thead><tr><th>Qué</th><th>Oficial</th><th>En la SD</th></tr></thead><tbody>${s.cambios.map(c=>`<tr><td>${esc(c.nombre)}</td><td class="mono">${esc(c.oficial)}</td><td class="mono">${esc(c.en_sd||'sin referencia')}</td></tr>`).join('')}</tbody></table>
+  <button class="btn sec" id="sok">Marcar como hecho</button>`:`<h2>Linux / MiSTer / menu</h2><p class="sub">Al día${s.aplicado?' (marcado el '+esc(s.aplicado)+')':''}. ${Object.entries(s.visto||{}).map(([k,v])=>esc(k)+' <span class="mono">'+esc(v)+'</span>').join(' · ')}</p>`;
+  const b=$('#sok');if(b)b.onclick=async()=>{if(!confirm('¿Ya actualizaste la SD de la MiSTer con estas versiones?'))return;try{await api('run/system-ok',{method:'POST'});setTimeout(()=>route(),2500)}catch(e){alert('No se pudo: '+e)}}}catch(e){}},
 envivo(){const log=$('#log');log.textContent='';es=new EventSource('/api/logs/current/stream');es.onmessage=e=>{log.textContent+=JSON.parse(e.data)+'\n';log.scrollTop=log.scrollHeight};es.addEventListener('end',e=>{log.textContent+=e.data==='-'?'(no hay ejecución activa; mira el Historial)':'\n— fin (código '+e.data+') —';es.close()});
  $('#cancel').onclick=()=>api('cancel',{method:'POST'});$('#copy').onclick=()=>navigator.clipboard.writeText(log.textContent)},
 async fuentes(){$('#src').value=await fetch('/api/sources').then(r=>r.text());$('#save').onclick=async()=>{const r=await fetch('/api/sources',{method:'PUT',headers:{'Content-Type':'text/plain'},body:$('#src').value});$('#msg').textContent=r.ok?'Guardado':'No se pudo guardar (¿hay una corrida activa?)'}},
 zip(){$('#zgo').onclick=async()=>{try{await api('run/zip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({zip:$('#zn').value.trim()})});location.hash='#envivo'}catch(e){alert('No se pudo iniciar: '+e)}}},
-async historial(){const h=await api('history');$('#hb').innerHTML=h.map(x=>`<tr><td>${when(x.started)}</td><td>${esc(x.action)}</td><td>${esc(x.source)}</td><td>${fmt(x.duration)}</td><td><span class="chip ${x.rc===0?'ok':'bad'}">${x.rc===0?'OK':'ERROR '+x.rc}</span></td><td><button class="btn sec" data-id="${x.id}">Ver log</button></td></tr>`).join('')||'<tr><td colspan=6 class="sub">Sin ejecuciones.</td></tr>';
+async acerca(){const draw=u=>{const last=u.ultimo,err=last&&last.estado==='error';
+  $('#updbox').innerHTML=`<h2>Actualizaciones</h2>`+(u.error?`<p class="sub">${esc(u.error)}</p>`:u.hay_nueva?`<p style="margin:6px 0">Hay una versión nueva: <b>${esc(u.disponible)}</b> (tienes ${esc(u.actual)}).</p>
+   ${u.notas.map(c=>`<div class="sub" style="margin-top:6px"><b>${esc(c.version)}</b> · ${esc(c.date)}</div><ul class="n">${c.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`).join('')}`
+   :`<p class="sub" style="margin:6px 0">Tienes la última versión (${esc(u.actual)}).</p>`)
+  +`<div class="row" style="margin-top:12px"><button class="btn" id="upgo" ${u.hay_nueva&&u.ayudante_activo&&u.imagen_lista&&!(S&&S.busy)?'':'disabled'}>Actualizar${u.hay_nueva?' a '+esc(u.disponible):''}</button><button class="btn sec" id="upchk">Buscar otra vez</button><span class="sub" id="upmsg">${
+   !u.ayudante_activo?'El ayudante zmister-updater no está corriendo (ver docs/INSTALACION_NAS.md).':u.hay_nueva&&!u.imagen_lista?'La imagen aún se está construyendo en GitHub; prueba en unos minutos.':S&&S.busy&&u.hay_nueva?'Espera a que termine la corrida activa.':''}</span></div>`
+  +(err?`<p class="sub" style="margin:10px 0 0"><span class="chip bad">La última actualización falló</span></p><pre style="margin-top:8px">${esc(u.log)}</pre>`:'');
+  $('#upchk').onclick=async()=>{$('#upmsg').textContent='Buscando…';draw(await api('update?force=true'));checkUpd()};
+  const g=$('#upgo');g.onclick=async()=>{if(!confirm(`¿Actualizar zMiSter de ${u.actual} a ${u.disponible}? La interfaz se reinicia sola en un minuto.`))return;
+   try{await api('update',{method:'POST'});g.disabled=true;$('#upmsg').textContent='Actualizando: bajando la imagen y reiniciando zMiSter…';
+    const t0=Date.now();const iv=setInterval(async()=>{try{const v=await fetch('/api/version').then(r=>r.json());if(v.version!==u.actual){clearInterval(iv);location.reload()}}catch(e){}
+     if(Date.now()-t0>5*60*1000){clearInterval(iv);$('#upmsg').textContent='Tarda más de lo normal: revisa esta pantalla otra vez en unos minutos.'}},3000)}catch(e){$('#upmsg').textContent='No se pudo: '+e}}};
+ try{draw(await api('update'))}catch(e){$('#updbox').innerHTML='<h2>Actualizaciones</h2><p class="sub">No se pudo consultar.</p>'}},
+async biblioteca(){const L=await api('library');const r=L.resumen;
+ $('#lsum').innerHTML=r?`<div class="card kpi"><b>${num(r.listos)}/${num(r.total)}</b><span>discos listos</span>${L.actualizado?'<br><small>revisión: '+when(L.actualizado)+'</small>':''}</div>`+Object.entries(r.por_estado).map(([k,v])=>`<div class="card kpi"><b>${num(v)}</b><span class="chip ${DSTATE[k]||'info'}">${esc(k)}</span></div>`).join(''):'<div class="card sub">Aún no hay revisión de discos: corre "Ejecutar todo" o un simulacro.</div>';
+ const sel=$('#lst');Object.keys(r?r.por_estado:{}).forEach(k=>sel.insertAdjacentHTML('beforeend',`<option>${esc(k)}</option>`));
+ const draw=()=>{const q=$('#lq').value.trim().toLowerCase(),st=sel.value,kd=$('#lk').value;
+  const rows=L.items.filter(i=>(!st||i.estado===st)&&(!kd||i.tipo===kd)&&(!q||[i.nombre,i.destino,i.grupo,i.chd,...i.cores,...i.mras].join(' ').toLowerCase().includes(q)));
+  $('#lcount').textContent=rows.length+' de '+L.items.length;
+  $('#lb').innerHTML=rows.map(i=>{const g=i.mras.map(m=>m.split('/').pop().replace(/\.mra$/i,''));return `<tr><td class="dsk"><b>${esc(i.nombre)}</b><span class="sub" title="${esc(g.join('\n'))}">${esc(g.slice(0,2).join(' · '))}${g.length>2?` (+${g.length-2})`:''}</span></td><td>${esc(i.tipo)}</td><td><span class="chip ${DSTATE[i.estado]||'info'}">${esc(i.estado)}</span></td><td class="mono">${esc(i.cores.join(', '))}</td><td>${sz(i.tam)}</td><td class="mono" style="font-size:12px">${esc(i.destino||i.torrent||'—')}</td></tr>`}).join('')||'<tr><td colspan=6 class="sub">Sin resultados.</td></tr>'};
+ $('#lq').oninput=draw;sel.onchange=draw;$('#lk').onchange=draw;draw()},
+async ajustes(){const A=await api('settings');$('#cron').value=A.cron;
+ const nx=a=>$('#cnext').textContent=(a.cron?'Próxima: '+(a.next_cron?when(a.next_cron):'—'):'Sin ejecución programada')+' · zona '+a.tz+' · origen: '+a.cron_origen;nx(A);
+ $('#csave').onclick=async()=>{try{const a=await api('settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({cron:$('#cron').value})});$('#cmsg').textContent='Guardado';nx(a);refresh()}catch(e){$('#cmsg').textContent=String(e)}};
+ const box=(id,t,info,ready)=>`<div class="card"><h2>${t}</h2><p class="sub" style="margin:4px 0 12px">${info}</p><div class="row"><button class="btn sec" data-t="${id}" ${ready?'':'disabled'}>Probar conexión</button><span class="sub" id="r-${id}"></span></div></div>`;
+ $('#conns').innerHTML=box('mqtt','MQTT',A.mqtt.host?`${esc(A.mqtt.host)}:${A.mqtt.port} · prefijo <span class="mono">${esc(A.mqtt.prefijo)}</span> · ${A.mqtt.usuario?'con usuario':'sin usuario'}`:'Apagado: pon MQTT_HOST en /config/secrets.env',!!A.mqtt.host)
+  +box('deluge','Deluge (Appbox)',A.deluge?esc(A.deluge):'Sin configurar en jd_deluge.ini',A.deluge_listo)
+  +box('ftp','FTP (Appbox)',A.ftp?esc(A.ftp):'Sin configurar en jd_deluge.ini',A.ftp_listo)
+  +box('internet','Internet / GitHub','De ahí bajan las DBs y los cores',true);
+ document.querySelectorAll('[data-t]').forEach(b=>b.onclick=async()=>{const o=$('#r-'+b.dataset.t);o.innerHTML='Probando…';b.disabled=true;try{const r=await api('test/'+b.dataset.t,{method:'POST'});o.innerHTML=`<span class="chip ${r.ok?'ok':'bad'}">${r.ok?'OK':'Falla'}</span> ${esc(r.msg)}`}catch(e){o.textContent=String(e)}b.disabled=false})},
+async historial(){const h=await api('history');$('#hb').innerHTML=h.map(x=>`<tr><td>${when(x.started)}</td><td>${esc(x.action)}</td><td>${esc(x.source)}</td><td>${fmt(x.duration)}</td><td>${chipOf(x)}</td><td><button class="btn sec" data-id="${x.id}">Ver log</button></td></tr>`).join('')||'<tr><td colspan=6 class="sub">Sin ejecuciones.</td></tr>';
  document.querySelectorAll('[data-id]').forEach(b=>b.onclick=async()=>{const p=$('#hlog');p.style.display='block';p.textContent=await fetch('/api/history/'+b.dataset.id+'/log').then(r=>r.text())})}
 };
 addEventListener('hashchange',()=>route());init();

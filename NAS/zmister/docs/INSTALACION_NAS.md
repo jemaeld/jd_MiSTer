@@ -47,6 +47,23 @@ chmod 600 JD_Update_history.json JD_Organizer_moves.json
 Comprobación: en el simulacro, la línea `Carpetas especiales -> ...` debe mostrar `_DEBUT`, `_UPDATED`, etc. con números
 y `por quitar` cerca de 0.
 
+## Botón "Actualizar" (desde 2.1.0)
+- El servicio `zmister-updater` del compose (imagen oficial `docker:27-cli`) es el **único** con acceso a Docker
+  (`/var/run/docker.sock`). Solo corre `config/updater.sh`, que hace `docker compose -p zmister pull zmister && up -d zmister`
+  cuando aparece `config/update.request`. zMiSter no tiene acceso a Docker: solo deja esa solicitud.
+- `updater.sh` lo copia zMiSter a `config/` en cada arranque (así el script también se actualiza con el botón).
+- Se monta `/volume1/docker/zmister` en la **misma ruta** dentro del ayudante para que el compose y sus rutas absolutas
+  funcionen igual; el proyecto debe llamarse `zmister` (la carpeta), como cuando se creó a mano.
+- Resultado y log de la última actualización: `config/update.status` y `config/update.log` (también en Acerca de si falla).
+- El botón solo se activa si: hay versión nueva en GitHub, su imagen ya está en ghcr.io, el ayudante está vivo
+  (`config/updater.alive` < 30 s) y no hay corrida activa.
+
+## Ejecución programada
+- Se cambia en **Ajustes** sin reiniciar (se guarda en `config/zmister.json`). `ZM_CRON` del compose solo es el valor
+  inicial si nunca se guardó en Ajustes.
+- La hora es la de `TZ` del contenedor (`America/Monterrey`). Hasta 2.0.1 se calculaba en UTC por error.
+- Si el contenedor está apagado a la hora programada, esa corrida no se recupera al volver (nunca corre "atrasada").
+
 ## Orden seguro
 1. `ZM_CRON` vacío hasta que el simulacro salga bien.
 2. `secrets.env` con `MQTT_HOST` vacío = MQTT apagado (nada externo puede lanzar corridas mientras se prueba).

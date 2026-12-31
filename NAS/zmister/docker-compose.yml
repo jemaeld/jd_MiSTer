@@ -15,6 +15,19 @@ services:
       - TZ=America/Monterrey
       - ZM_CRON=30 4 * * *          # vacio = sin ejecucion programada
       - MQTT_TOPIC=zmister
+
+  # Boton "Actualizar" de zMiSter: este ayudante es el UNICO con acceso a Docker y solo hace
+  # `docker compose pull zmister && docker compose up -d zmister` cuando zMiSter lo pide (archivo /config/update.request).
+  # El script lo deja zMiSter en config/updater.sh. La carpeta se monta en la MISMA ruta para que el compose funcione igual.
+  zmister-updater:
+    image: docker:27-cli
+    container_name: zmister-updater
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /volume1/docker/zmister:/volume1/docker/zmister
+    working_dir: /volume1/docker/zmister
+    entrypoint: ["sh", "-c", "until [ -f config/updater.sh ]; do sleep 5; done; exec sh config/updater.sh"]
 # Para CasaOS (futuro, ver docs/MIGRACION_NAS_A_CASAOS.md): mismo servicio, cambian solo las rutas de los volumenes.
 x-casaos:
   title:

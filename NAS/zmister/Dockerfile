@@ -10,6 +10,7 @@ COPY VERSION CHANGELOG.md /app/
 COPY app /app/app
 COPY web /app/web
 COPY engine /app/engine
+COPY updater /app/updater
 COPY zm /usr/local/bin/zm
 RUN chmod +x /usr/local/bin/zm && ln -s /usr/local/bin/zm /usr/local/bin/jd
 WORKDIR /app/app

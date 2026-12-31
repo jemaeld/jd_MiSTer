@@ -11,6 +11,14 @@ Objetivo: dejar `zmister` corriendo en el Synology DS218 (arm64) de Jemael, prob
 - El motor `engine/jd_update.py` se envuelve, no se reescribe. Si necesitas tocarlo, cambios mínimos y sube su VERSION.
 - Repo: `jemaeld/jd_MiSTer`, rama main, carpeta `NAS/zmister/`.
 
+## Estado real (2.1.0, 31-dic-2026)
+Instalado en el DS218 desde ghcr.io (rutas y migración: `docs/INSTALACION_NAS.md`). Probado con datos reales: simulacro,
+corrida real (640 archivos + 11 zips por Deluge/FTP), segunda corrida con 0 descargas y caché al 100 %, las 6 pruebas MQTT
+con el broker real (10.0.0.99, MQTT 5) y descubrimiento en Home Assistant (botón y sensores; el botón llega y respeta el candado).
+Hecho en 2.1.0: Biblioteca, números de Inicio, Ajustes con "Probar conexión", `--json-events` (motor 1.8.0), aviso MQTT de
+Linux nuevo, canceladas, cron en hora local, botón Actualizar con el ayudante `zmister-updater`.
+Pendiente: reinicio del NAS (el usuario decide cuándo).
+
 ## Estado al entregar (2.0.0)
 Hecho y probado con motor falso: candado único, historial/logs sin secretos, SSE, reglas MQTT (guard), cron, versión/logo.
 NO probado con datos reales (tu trabajo): motor real dentro del contenedor, conversión CHD con chdman del paquete `mame-tools`, Deluge/FTP, broker MQTT real, descubrimiento en Home Assistant, interfaz en un navegador real.

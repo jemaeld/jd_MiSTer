@@ -4,6 +4,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -13,6 +15,8 @@ from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import runner as rn
+import sistema
+import updates
 from mqtt_bridge import Bridge
 
 APP = Path(__file__).resolve().parent
@@ -45,17 +49,52 @@ bridge = Bridge(runner, log=lambda m: print(f"[zmister] {m}", flush=True))
 app = FastAPI(title=f"{NAME} {MAJOR}.0", version=VERSION)
 
 
+# ---------------- ajustes (sin secretos) ----------------
+SETTINGS = rn.CONFIG / "zmister.json"
+cron_changed = threading.Event()
+
+
+def settings():
+    try:
+        return json.loads(SETTINGS.read_text())
+    except Exception:
+        return {}
+
+
+def cron_expr():
+    """La de Ajustes gana; si nunca se guardo, la variable ZM_CRON del compose."""
+    st = settings()
+    return (st["cron"] if "cron" in st else os.environ.get("ZM_CRON", "")).strip()
+
+
+def valid_cron(expr):
+    from croniter import croniter
+    return expr == "" or croniter.is_valid(expr)
+
+
+def next_cron(expr, now=None):
+    """Proxima hora (epoch) en la zona LOCAL del contenedor (TZ). Con un epoch suelto croniter calcula en UTC:
+    '30 4 * * *' caia a las 22:30 de Monterrey."""
+    if not expr:
+        return None
+    from datetime import datetime
+    from croniter import croniter
+    base = datetime.fromtimestamp(now if now is not None else time.time()).astimezone()
+    return croniter(expr, base).get_next(float)
+
+
 # ---------------- programacion (cron) ----------------
 def cron_loop():
-    expr = os.environ.get("ZM_CRON", "").strip()
-    if not expr:
-        return
-    from croniter import croniter
-    it = croniter(expr, time.time())
+    """Una corrida 'all' por cada hora programada. Si se cambia en Ajustes se recalcula sin reiniciar.
+    Nunca recupera horas perdidas (contenedor apagado = no corre al volver)."""
     while True:
-        nxt = it.get_next(float)
-        while time.time() < nxt:
-            time.sleep(min(30, max(1, nxt - time.time())))
+        cron_changed.clear()
+        expr = cron_expr()
+        nxt = next_cron(expr) if expr and valid_cron(expr) else None
+        while not cron_changed.is_set() and (nxt is None or time.time() < nxt):
+            cron_changed.wait(30 if nxt is None else min(30, max(1, nxt - time.time())))
+        if cron_changed.is_set():
+            continue
         try:
             runner.start("all", "cron")
         except rn.Busy:
@@ -64,6 +103,7 @@ def cron_loop():
 
 @app.on_event("startup")
 def startup():
+    updates.install_script(HOME, rn.CONFIG)
     bridge.start()
     threading.Thread(target=cron_loop, daemon=True).start()
 
@@ -89,8 +129,10 @@ def version():
 def status():
     j = runner.job
     last = runner.history()[-1:] or [None]
-    return {"busy": runner.busy, "job": None if not j else {k: j[k] for k in ("id", "action", "source", "started", "rc")} | {"lines": len(j["lines"])},
-            "last": last[0], "cron": os.environ.get("ZM_CRON", ""), "mqtt": bridge.enabled}
+    return {"busy": runner.busy, "job": None if not j else {k: j[k] for k in ("id", "action", "source", "started", "rc")}
+            | {"lines": len(j["lines"]), "stage": j.get("stage"), "cancelled": j.get("cancelled", False)},
+            "last": last[0], "cron": cron_expr(), "next_cron": next_cron(cron_expr()) if valid_cron(cron_expr()) else None,
+            "mqtt": bridge.enabled, "mqtt_ok": bridge.connected}
 
 
 @app.post("/api/run/{action}")
@@ -169,11 +211,128 @@ def put_sources(text: str = Body(..., media_type="text/plain")):
 # ---------------- avisos del sistema (Linux / MiSTer / menu) ----------------
 @app.get("/api/system")
 def system():
-    p = rn.CONFIG / "JD_System_state.json"
+    return sistema.estado(rn.CONFIG)
+
+
+# ---------------- numeros de Inicio ----------------
+def disks_summary():
     try:
-        return json.loads(p.read_text())
+        items = json.loads((rn.CONFIG / "JD_Discos.json").read_text())
     except Exception:
-        return {}
+        return None
+    from collections import Counter
+    st = Counter(i.get("status") for i in items)
+    listos = st.get("OK", 0) + st.get("LOCAL", 0)
+    return {"total": len(items), "listos": listos, "pendientes": len(items) - listos, "por_estado": dict(st)}
+
+
+@app.get("/api/kpis")
+def kpis():
+    h = runner.history()
+    real = [x for x in h if x.get("action") == "all" and x.get("estado") == "ok" and x.get("resumen")]
+    last = real[-1] if real else None
+    sm = (last or {}).get("resumen") or {}
+    return {"ultima_real": {k: last[k] for k in ("id", "started", "duration", "source")} if last else None,
+            "update": sm.get("update"), "check": sm.get("check"), "fetch": sm.get("fetch"), "mras": sm.get("mras"),
+            "organizar": sm.get("organizar"), "discos": disks_summary(), "sistema": sistema.estado(rn.CONFIG)}
+
+
+# ---------------- biblioteca (discos CHD / HDD / IMG) ----------------
+@app.get("/api/library")
+def library():
+    try:
+        items = json.loads((rn.CONFIG / "JD_Discos.json").read_text())
+    except Exception:
+        return {"items": [], "resumen": None, "actualizado": None}
+    out = [{"nombre": i.get("name"), "tipo": i.get("kind"), "estado": i.get("status"), "destino": i.get("dest"),
+            "grupo": i.get("group"), "cores": i.get("rbfs") or [], "mras": i.get("mras") or [], "tam": i.get("size"),
+            "chd": i.get("chd_name"), "torrent": (i.get("torrent") or {}).get("file")} for i in items]
+    mt = (rn.CONFIG / "JD_Discos.json").stat().st_mtime
+    return {"items": out, "resumen": disks_summary(), "actualizado": mt}
+
+
+# ---------------- ajustes y probar conexion ----------------
+def _ini_hosts():
+    """Solo a donde apunta cada servicio (para mostrar); nunca usuarios ni contrasenas."""
+    import configparser
+    cp = configparser.ConfigParser(interpolation=None)
+    try:
+        cp.read(rn.CONFIG / "jd_deluge.ini", encoding="utf-8")
+    except Exception:
+        pass
+    url = cp.get("deluge", "url", fallback="").strip()
+    return {"deluge": re.sub(r"^https?://([^/]+).*$", r"\1", url) or None,
+            "ftp": cp.get("ftp", "host", fallback="").strip() or None,
+            "deluge_listo": bool(url and cp.get("deluge", "password", fallback="")),
+            "ftp_listo": bool(cp.get("ftp", "host", fallback="") and cp.get("ftp", "user", fallback="") and cp.get("ftp", "password", fallback=""))}
+
+
+@app.get("/api/settings")
+def get_settings():
+    expr = cron_expr()
+    return {"cron": expr, "cron_origen": "ajustes" if "cron" in settings() else "compose (ZM_CRON)",
+            "next_cron": next_cron(expr) if valid_cron(expr) else None, "tz": os.environ.get("TZ", "UTC"),
+            "mqtt": {"host": os.environ.get("MQTT_HOST") or None, "port": int(os.environ.get("MQTT_PORT", "1883")),
+                     "usuario": bool(os.environ.get("MQTT_USER")), "prefijo": os.environ.get("MQTT_TOPIC", "zmister"),
+                     "conectado": bridge.connected},
+            **_ini_hosts()}
+
+
+@app.put("/api/settings")
+def put_settings(body: dict = Body(...)):
+    st = settings()
+    if "cron" in body:
+        expr = str(body["cron"] or "").strip()
+        if not valid_cron(expr):
+            raise HTTPException(400, "expresion cron invalida (5 campos: min hora dia mes dia_semana)")
+        st["cron"] = expr
+    tmp = SETTINGS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(st, indent=1))
+    tmp.replace(SETTINGS)
+    cron_changed.set()
+    return get_settings()
+
+
+@app.post("/api/test/{target}")
+def test_connection(target: str):
+    if target == "mqtt":
+        if not bridge.enabled:
+            return {"ok": False, "msg": "MQTT apagado: falta MQTT_HOST en /config/secrets.env"}
+        host = f"{os.environ['MQTT_HOST']}:{os.environ.get('MQTT_PORT', '1883')}"
+        return {"ok": bridge.connected, "msg": f"Conectado a {host}" if bridge.connected else f"Sin conexion con {host} (reintentando)"}
+    if target not in ("deluge", "ftp", "internet"):
+        raise HTTPException(404, "prueba desconocida")
+    try:
+        r = subprocess.run([sys.executable, str(APP / "probe.py"), target], capture_output=True, text=True, timeout=45,
+                           stdin=subprocess.DEVNULL, env=dict(os.environ, JD_CONFIG=str(rn.CONFIG)))
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "msg": "sin respuesta en 45 s"}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "msg": f"no se pudo probar: {type(e).__name__}"}
+
+
+# ---------------- actualizar zMiSter (boton) ----------------
+@app.get("/api/update")
+def update_info(force: bool = False):
+    return {"actual": VERSION, **updates.latest(VERSION, force), **updates.updater_state(rn.CONFIG)}
+
+
+@app.post("/api/update")
+def update_now():
+    if runner.busy:
+        raise HTTPException(409, "hay una corrida activa: espera a que termine")
+    st = updates.updater_state(rn.CONFIG)
+    if not st["ayudante_activo"]:
+        raise HTTPException(503, "el contenedor zmister-updater no esta corriendo (ver docs/INSTALACION_NAS.md)")
+    info = updates.latest(VERSION, force=True)
+    if not info["hay_nueva"]:
+        raise HTTPException(400, info["error"] or f"ya tienes la ultima version ({VERSION})")
+    if not info["imagen_lista"]:
+        raise HTTPException(409, f"la imagen {info['disponible']} aun se esta construyendo en GitHub; prueba en unos minutos")
+    updates.request(rn.CONFIG)
+    print(f"[zmister] actualizacion pedida: {VERSION} -> {info['disponible']}", flush=True)
+    return {"ok": True, "de": VERSION, "a": info["disponible"]}
 
 
 app.mount("/", StaticFiles(directory=str(WEB), html=True), name="web")

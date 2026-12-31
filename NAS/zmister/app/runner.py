@@ -16,6 +16,7 @@ ENGINE = os.environ.get("ZM_ENGINE", "/app/engine/jd_update.py")
 HISTORY = CONFIG / "history.json"
 LOCK = CONFIG / "run.lock"
 SECRET_RE = re.compile(r"(?i)(pass(?:word)?|token|secret|cookie)(\s*[=:]\s*)\S+")
+EVENT_PREFIX = "@@ZM "         # lineas de maquina del motor (--json-events): no van al log
 
 # accion publica -> argumentos del motor
 ACTIONS = {
@@ -64,7 +65,7 @@ class Runner:
             if self.busy:
                 raise Busy()
             job = {"id": time.strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:4], "action": action, "source": source,
-                   "started": time.time(), "rc": None, "lines": []}
+                   "started": time.time(), "rc": None, "lines": [], "stage": None, "summary": {}, "cancelled": False}
             self.job = job
             LOCK.write_text(json.dumps({"id": job["id"], "pid": os.getpid(), "since": job["started"]}))
         threading.Thread(target=self._run, args=(job, args), daemon=True).start()
@@ -72,13 +73,17 @@ class Runner:
         return job["id"]
 
     def _run(self, job, args):
-        cmd = [sys.executable, "-u", ENGINE, "--root", ROOT, "--yes"] + args
+        cmd = [sys.executable, "-u", ENGINE, "--root", ROOT, "--yes", "--json-events"] + args
         env = dict(os.environ, JD_CONFIG=str(CONFIG), PYTHONUNBUFFERED="1")
         try:
             self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True,
                                          errors="replace", start_new_session=True)
             for line in self.proc.stdout:
-                job["lines"].append(SECRET_RE.sub(r"\1\2***", line.rstrip("\n")))
+                line = line.rstrip("\n")
+                if line.startswith(EVENT_PREFIX):
+                    self._event(job, line[len(EVENT_PREFIX):])
+                    continue
+                job["lines"].append(SECRET_RE.sub(r"\1\2***", line))
                 if len(job["lines"]) % 50 == 0:
                     self.on_event("progress", job)
             job["rc"] = self.proc.wait()
@@ -94,12 +99,31 @@ class Runner:
                 pass
             self.on_event("end", job)
 
+    def _event(self, job, raw):
+        try:
+            ev = json.loads(raw)
+            kind = str(ev.pop("ev"))
+        except Exception:  # noqa: BLE001 - un evento roto no tumba la corrida
+            return
+        if kind == "etapa":
+            job["stage"] = ev
+            self.on_event("stage", job)
+        else:
+            job["summary"][kind] = ev          # el ultimo gana (p. ej. la revision final tras bajar zips)
+
+    @staticmethod
+    def outcome(job):
+        if job.get("cancelled"):
+            return "cancelada"
+        return "ok" if job.get("rc") == 0 else "error"
+
     def cancel(self):
         if self.busy and self.proc and self.proc.poll() is None:
             try:
                 os.killpg(self.proc.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
+            self.job["cancelled"] = True
             self.job["lines"].append("[zmister] cancelado por el usuario")
             return True
         return False
@@ -107,7 +131,8 @@ class Runner:
     def _save_history(self, job):
         h = self.history()
         h.append({"id": job["id"], "action": job["action"], "source": job["source"], "started": job["started"],
-                  "duration": round(job["ended"] - job["started"], 1), "rc": job["rc"], "lines": len(job["lines"])})
+                  "duration": round(job["ended"] - job["started"], 1), "rc": job["rc"], "lines": len(job["lines"]),
+                  "estado": self.outcome(job), "resumen": job.get("summary") or {}})
         try:
             HISTORY.write_text(json.dumps(h[-100:]))
             logs = CONFIG / "zlogs"
@@ -121,6 +146,10 @@ class Runner:
     @staticmethod
     def history():
         try:
-            return json.loads(HISTORY.read_text())
+            h = json.loads(HISTORY.read_text())
         except Exception:
             return []
+        for x in h:                            # corridas de antes de 2.1.0: sin "estado"
+            if "estado" not in x:
+                x["estado"] = "ok" if x.get("rc") == 0 else "cancelada" if x.get("rc") == -signal.SIGTERM else "error"
+        return h

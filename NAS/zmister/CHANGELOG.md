@@ -3,6 +3,16 @@
 Formato: `## X.Y.Z (fecha)`. MAYOR cambia el logo y el rediseño; MENOR agrega funciones; PARCHE corrige.
 El logo NO cambia dentro de una misma versión mayor (2.x); solo cambia en 3.0.
 
+## 2.1.0 (2026-12-31)
+- Botón **Actualizar** (Acerca de): muestra la versión publicada en GitHub y sus notas, y actualiza sin terminal. Lo hace el contenedor ayudante `zmister-updater` (único con acceso a Docker: solo `pull` + `up -d` de zmister); zMiSter solo deja la solicitud. No actualiza durante una corrida ni si la imagen aún no está publicada.
+- **Biblioteca**: tabla de discos (CHD/HDD/IMG) de `JD_Discos.json` con resumen por estado, búsqueda y filtros.
+- **Inicio** con números de la última corrida real: archivos bajados, MRA que cargan, discos listos, MRA nuevas.
+- **Ajustes**: ejecución programada editable sin reiniciar y "Probar conexión" para MQTT, Deluge, FTP e Internet (sin mostrar contraseñas).
+- **Linux / MiSTer / menu**: Inicio muestra qué cambió (oficial contra la SD) y "Marcar como hecho" pide confirmación; aviso MQTT `zmister/aviso` una sola vez por versión, estado retenido en `zmister/sistema` y sensor nuevo en Home Assistant.
+- Motor jd_update 1.8.0: opción `--json-events` (etapas y resúmenes); En vivo muestra la etapa y MQTT `progreso` la incluye.
+- Corridas canceladas se ven como "Cancelada" (antes "ERROR -15"), también en MQTT y Home Assistant.
+- Corrección: la hora programada se calculaba en UTC (`30 4 * * *` corría a las 22:30 de Monterrey); ahora usa la zona del contenedor.
+
 ## 2.0.1 (2026-12-30)
 - docker-compose: se quita el volumen `/torrents`, que el motor no usa (lee los .torrent de `/config/torrents`).
 - docker-compose: se monta `_ROMS` en `/_ROMS`; los symlinks de `games/` (`../../_ROMS/...`) quedaban rotos dentro del contenedor.
